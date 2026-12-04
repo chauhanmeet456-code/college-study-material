@@ -15,7 +15,7 @@ import or by debug reloader — it must be launched as a separate process:
 
 Key safety properties
 ---------------------
-* **Safe claim**: jobs are atomically changed to ``processing`` before SMTP.
+* **Safe claim**: jobs are atomically changed to ``processing`` before Gmail API delivery.
   SQLite serializes claims with ``BEGIN IMMEDIATE``; PostgreSQL uses
   ``FOR UPDATE SKIP LOCKED``.
 * **Idempotent**: rows are identified by ``dedupe_key``; a duplicate attempt
@@ -111,12 +111,13 @@ def run_worker(poll_interval=None, max_attempts=None, once=False):
             )
             return (0, 0)
 
-    # If SMTP is not configured, there is no point sleeping in a tight loop.
+    # If Gmail API is not configured, there is no point sleeping in a tight loop.
     # Log once and exit the worker so the operator knows to configure mail.
     if not notif_mod.OTPManager.is_configured():
         log.warning(
-            'SMTP is not configured (MAIL_USERNAME / MAIL_PASSWORD missing). '
-            'Worker will exit. Start with valid SMTP credentials for delivery.',
+            'Gmail API is not configured (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET / '
+            'GMAIL_REFRESH_TOKEN / GMAIL_SENDER_EMAIL missing). '
+            'Worker will exit. Start with valid Gmail API credentials for delivery.',
         )
         return (0, 0)
 

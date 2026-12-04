@@ -194,7 +194,7 @@ def main():
 
     print()
     print('=' * 70)
-    print('TEST 3: SMTP timeout or connection failure')
+    print('TEST 3: Gmail API timeout or connection failure')
     print('=' * 70)
     OTPManager.is_configured = staticmethod(lambda: True)
     OTPManager.send_otp_email = staticmethod(mock_fail_email)
@@ -502,10 +502,10 @@ def main():
     cleanup(user_id)
     Config.OTP_RESEND_COOLDOWN_SECONDS = original_cooldown
 
-    # --- TEST 14: Ambiguous SMTP disconnect preserves OTP state ---
+    # --- TEST 14: Ambiguous Gmail API timeout preserves OTP state ---
     print()
     print('=' * 70)
-    print('TEST 14: Ambiguous SMTP disconnect preserves OTP state and shows OTP screen')
+    print('TEST 14: Ambiguous Gmail API timeout preserves OTP state and shows OTP screen')
     print('=' * 70)
     user_id14, email14 = setup_test_user(app)
     _sent_emails = []
@@ -658,11 +658,11 @@ def main():
     if otp_val17:
         record('OTP not in captured stdout/stderr', otp_val17 not in all_output,
                'OTP length=%d, output length=%d' % (len(otp_val17), len(all_output)))
-        record('no MAIL_PASSWORD in captured output',
-               'MAIL_PASSWORD' not in all_output)
+        record('no GMAIL_REFRESH_TOKEN in captured output',
+               'GMAIL_REFRESH_TOKEN' not in all_output)
     else:
         record('OTP not in captured stdout/stderr', True, 'no OTP to check')
-        record('no MAIL_PASSWORD in captured output', True)
+        record('no GMAIL_REFRESH_TOKEN in captured output', True)
 
     c17.get('/logout')
     cleanup(user_id17)

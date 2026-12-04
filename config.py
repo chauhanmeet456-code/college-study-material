@@ -297,16 +297,11 @@ class Config:
     ALLOWED_IMAGE_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif', 'webp'}
     GUEST_VIEW_LIMIT = int(os.getenv('GUEST_VIEW_LIMIT', 4))
     GUEST_DOWNLOAD_LIMIT = int(os.getenv('GUEST_DOWNLOAD_LIMIT', 4))
-    MAIL_SERVER = os.getenv('MAIL_SERVER', 'smtp.gmail.com')
-    MAIL_PORT = int(os.getenv('MAIL_PORT', '587'))
-    MAIL_USERNAME = os.getenv('MAIL_USERNAME', '')
-    MAIL_PASSWORD = os.getenv('MAIL_PASSWORD', '')
-    # Socket timeout for the SMTP conversation. Without one, an unreachable or
-    # unresponsive mail server can block a login request indefinitely.
-    MAIL_TIMEOUT = int(os.getenv('MAIL_TIMEOUT', '10'))
-    MAIL_CONNECT_TIMEOUT = int(os.getenv('MAIL_CONNECT_TIMEOUT', '3'))
-    MAIL_SEND_TIMEOUT = int(os.getenv('MAIL_SEND_TIMEOUT', '8'))
-    MAIL_USE_TLS = True
+    # Gmail API (HTTPS port 443) configuration for transactional emails & OTPs.
+    # Uses separate OAuth 2.0 offline credentials from user Google Sign-In.
+    GMAIL_REFRESH_TOKEN = os.getenv('GMAIL_REFRESH_TOKEN', '').strip()
+    GMAIL_SENDER_EMAIL = os.getenv('GMAIL_SENDER_EMAIL', '').strip()
+    GMAIL_API_TIMEOUT = _positive_int(os.getenv('GMAIL_API_TIMEOUT', '15'), 15)
     APP_NAME = os.getenv('APP_NAME', 'StudyHub')
     PUBLIC_BASE_URL = os.getenv('PUBLIC_BASE_URL', '').strip().rstrip('/')
     GOOGLE_CLIENT_ID = os.getenv('GOOGLE_CLIENT_ID', '')

@@ -1,83 +1,25 @@
-import smtplib
-import socket
-import ssl
-import logging
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
 import secrets
 import time
+
 from config import Config
-
-
-class EmailDeliveryResult:
-    """Three-state result for SMTP delivery attempts.
-
-    ``SMTPServerDisconnected`` during the message-send phase (after the server
-    accepted the ``DATA`` command but before the client reads the final ``250``
-    reply) does **not** prove non-delivery — the provider may have accepted and
-    queued the message, then closed the connection.  This class makes the
-    distinction explicit so callers can handle the ambiguous case safely.
-    """
-
-    # String constants — never overwritten by instances.
-    SUCCESS = 'success'
-    FAILURE = 'failure'
-    AMBIGUOUS = 'ambiguous'
-
-    def __init__(self, status, retryable=False, phase=None,
-                 exception_type=None):
-        self.status = status
-        self.retryable = retryable
-        self.phase = phase
-        self.exception_type = exception_type
-
-    @property
-    def is_success(self):
-        return self.status == EmailDeliveryResult.SUCCESS
-
-    @property
-    def is_failure(self):
-        return self.status == EmailDeliveryResult.FAILURE
-
-    @property
-    def is_ambiguous(self):
-        return self.status == EmailDeliveryResult.AMBIGUOUS
-
-    def __bool__(self):
-        return self.status == EmailDeliveryResult.SUCCESS
-
-    def __eq__(self, other):
-        if isinstance(other, bool):
-            return (other is True) == self.is_success
-        if isinstance(other, EmailDeliveryResult):
-            return self.status == other.status
-        return False
-
-    def __repr__(self):
-        return f"EmailDeliveryResult({self.status})"
-
-
-# Module-level singletons so callers can write ``return RESULT_SUCCESS``
-# without creating a new instance each time.
-RESULT_SUCCESS = EmailDeliveryResult(EmailDeliveryResult.SUCCESS)
-RESULT_FAILURE = EmailDeliveryResult(EmailDeliveryResult.FAILURE)
-RESULT_AMBIGUOUS = EmailDeliveryResult(EmailDeliveryResult.AMBIGUOUS)
+from utils.gmail_service import (
+    EmailDeliveryResult,
+    GmailEmailService,
+    RESULT_AMBIGUOUS,
+    RESULT_FAILURE,
+    RESULT_SUCCESS,
+)
 
 
 class OTPManager:
-    # Bounded retry configuration for transient SMTP failures (timeouts,
-    # connection resets, server disconnects during connect/login).
+    # Bounded retry configuration for transient Gmail API network failures.
     MAX_SEND_ATTEMPTS = 3
     RETRY_DELAY_SECONDS = 2
 
     @staticmethod
     def _mask_email_log(email):
         """Mask an email address for logging — never expose the full address."""
-        if not email or '@' not in email:
-            return '(unknown)'
-        local, _, domain = email.partition('@')
-        masked = (local[:1] + '***') if local else '***'
-        return f'{masked}@{domain}'
+        return GmailEmailService.mask_email(email)
     @staticmethod
     def generate_otp():
         return str(secrets.randbelow(900000) + 100000)
@@ -193,202 +135,24 @@ class OTPManager:
         return max(0, Config.OTP_MAX_RESENDS - stored.get('resend_count', 0))
 
     @staticmethod
-    def _attempt_send(to_email, subject, body):
-        """Perform a single SMTP connection + send attempt.
-
-        Returns ``(result, can_retry, phase)`` where *can_retry* is True when
-        the failure was transient and a second attempt is meaningful (i.e. the
-        disconnect happened before the message payload was sent).
-        """
-        start = time.monotonic()
-        server = None
-        phase = 'init'
-        smtp_logger = logging.getLogger('studyhub.smtp')
-
-        # Build the MIME message outside the retry loop — it is safe to reuse.
-        msg = MIMEMultipart()
-        msg['From'] = Config.MAIL_USERNAME
-        msg['To'] = to_email
-        msg['Subject'] = subject
-        msg.attach(MIMEText(body, 'html'))
-
-        try:
-            context = ssl.create_default_context()
-            connect_timeout = max(
-                1, min(int(getattr(Config, 'MAIL_CONNECT_TIMEOUT', 5)), 30)
-            )
-            socket_timeout = max(
-                1, min(int(getattr(Config, 'MAIL_TIMEOUT', 10)), 60)
-            )
-            send_timeout = max(
-                1, min(int(getattr(Config, 'MAIL_SEND_TIMEOUT', 8)), 30)
-            )
-
-            phase = 'connect'
-            smtp_logger.debug(
-                'SMTP configured endpoint host=%s port=%s',
-                Config.MAIL_SERVER,
-                Config.MAIL_PORT,
-            )
-            server = smtplib.SMTP(
-                Config.MAIL_SERVER, Config.MAIL_PORT, timeout=connect_timeout,
-            )
-            phase = 'starttls'
-            server.starttls(context=context)
-            if server.sock:
-                server.sock.settimeout(socket_timeout)
-
-            phase = 'login'
-            server.login(Config.MAIL_USERNAME, Config.MAIL_PASSWORD)
-            if server.sock:
-                server.sock.settimeout(socket_timeout)
-
-            if server.sock:
-                server.sock.settimeout(min(socket_timeout, send_timeout))
-            phase = 'send'
-            server.send_message(msg)
-            smtp_logger.info(
-                'SMTP phase=%s outcome=success elapsed=%.3fs exception=none retry=no',
-                phase, time.monotonic() - start,
-            )
-            return RESULT_SUCCESS, False, phase
-        except smtplib.SMTPServerDisconnected as exc:
-            if phase == 'send':
-                return OTPManager._smtp_ambiguous(start, phase, exc)
-            return OTPManager._smtp_failure(start, phase, exc, retryable=True)
-        except smtplib.SMTPAuthenticationError as exc:
-            return OTPManager._smtp_failure(start, phase, exc, retryable=False)
-        except smtplib.SMTPResponseException as exc:
-            retryable = 400 <= int(exc.smtp_code) < 500
-            return OTPManager._smtp_failure(start, phase, exc, retryable)
-        except (TimeoutError, socket.timeout, ConnectionError, OSError) as exc:
-            if phase == 'send':
-                return OTPManager._smtp_ambiguous(start, phase, exc)
-            return OTPManager._smtp_failure(start, phase, exc, retryable=True)
-        except smtplib.SMTPException as exc:
-            return OTPManager._smtp_failure(start, phase, exc, retryable=False)
-        except Exception as exc:
-            if phase == 'send':
-                return OTPManager._smtp_ambiguous(start, phase, exc)
-            return OTPManager._smtp_failure(start, phase, exc, retryable=False)
-        finally:
-            if server:
-                try:
-                    if server.sock:
-                        server.sock.settimeout(2)
-                        server.quit()
-                except Exception as exc:
-                    smtp_logger.debug(
-                        'SMTP cleanup phase=quit exception=%s',
-                        type(exc).__name__,
-                    )
-                finally:
-                    try:
-                        server.close()
-                    except Exception as exc:
-                        smtp_logger.debug(
-                            'SMTP cleanup phase=close exception=%s',
-                            type(exc).__name__,
-                        )
-
-    @staticmethod
-    def _smtp_failure(start, phase, exc, retryable):
-        elapsed = time.monotonic() - start
-        logging.getLogger('studyhub.smtp').warning(
-            'SMTP phase=%s outcome=failure elapsed=%.3fs exception=%s retry=%s',
-            phase, elapsed, type(exc).__name__, 'yes' if retryable else 'no',
+    def send_email(to_email, subject, body, text_body=None, attachments=None, cc=None, bcc=None):
+        """Send an email via the centralized Gmail API HTTPS service."""
+        return GmailEmailService.send_email(
+            to_email,
+            subject,
+            body,
+            text_body=text_body,
+            attachments=attachments,
+            cc=cc,
+            bcc=bcc,
+            max_attempts=OTPManager.MAX_SEND_ATTEMPTS,
+            retry_delay=OTPManager.RETRY_DELAY_SECONDS,
         )
-        return (
-            EmailDeliveryResult(
-                EmailDeliveryResult.FAILURE,
-                retryable=retryable,
-                phase=phase,
-                exception_type=type(exc).__name__,
-            ),
-            retryable,
-            phase,
-        )
-
-    @staticmethod
-    def _smtp_ambiguous(start, phase, exc):
-        elapsed = time.monotonic() - start
-        logging.getLogger('studyhub.smtp').warning(
-            'SMTP phase=%s outcome=ambiguous elapsed=%.3fs exception=%s retry=no',
-            phase, elapsed, type(exc).__name__,
-        )
-        return (
-            EmailDeliveryResult(
-                EmailDeliveryResult.AMBIGUOUS,
-                phase=phase,
-                exception_type=type(exc).__name__,
-            ),
-            False,
-            phase,
-        )
-
-    @staticmethod
-    def send_email(to_email, subject, body):
-        """Send an email via SMTP and return an ``EmailDeliveryResult``.
-
-        * **SUCCESS** – the SMTP server accepted the message (``250`` reply).
-        * **AMBIGUOUS** – the server accepted the ``DATA`` payload or went
-          silent while the client was sending it (``SMTPServerDisconnected``
-          or timeout raised *during* ``send_message``).  The message was
-          transmitted to the server and may have been delivered.
-        * **FAILURE** – anything else (connection refused, TLS error,
-          authentication failure, server disconnect before ``DATA``).
-
-        Returning ``EmailDeliveryResult`` (instead of ``bool``) lets callers
-        distinguish the ambiguous case and avoid clearing a pending OTP or
-        incrementing a resend counter when the email may already have been
-        sent.
-
-        Transient failures (connection timeout, server disconnect before
-        ``DATA``) are retried up to ``MAX_SEND_ATTEMPTS`` times with a short
-        delay, so brief network hiccups don't permanently block OTP delivery.
-        """
-        smtp_logger = logging.getLogger('studyhub.smtp')
-
-        max_attempts = OTPManager.MAX_SEND_ATTEMPTS
-        retry_delay = OTPManager.RETRY_DELAY_SECONDS
-        result = RESULT_FAILURE
-
-        for attempt in range(1, max_attempts + 1):
-            try:
-                result, can_retry, phase = OTPManager._attempt_send(
-                    to_email, subject, body,
-                )
-            except Exception as exc:
-                # Safety net: _attempt_send has its own exception handling for
-                # known SMTP errors, but if an unexpected exception escapes
-                # (e.g. from the finally block's quit()), treat it as a
-                # transient failure and retry rather than crashing.
-                smtp_logger.warning(
-                    'SMTP phase=unknown outcome=failure exception=%s retry=no',
-                    type(exc).__name__,
-                )
-                return EmailDeliveryResult(
-                    EmailDeliveryResult.FAILURE,
-                    exception_type=type(exc).__name__,
-                )
-
-            if result.is_success or not can_retry or attempt >= max_attempts:
-                return result
-
-            smtp_logger.warning(
-                'SMTP retry attempt=%d/%d phase=%s exception=%s delay=%ds recipient=%s',
-                attempt, max_attempts, phase,
-                result.exception_type or 'unknown', retry_delay,
-                OTPManager._mask_email_log(to_email),
-            )
-            time.sleep(retry_delay)
-
-        return RESULT_FAILURE
 
     @staticmethod
     def is_configured():
-        """Return True when SMTP credentials are present."""
-        return bool(Config.MAIL_USERNAME and Config.MAIL_PASSWORD)
+        """Return True when Gmail API OAuth 2.0 credentials are configured."""
+        return GmailEmailService.is_configured()
 
     @staticmethod
     def send_otp_email(to_email, otp, purpose='login'):
@@ -522,7 +286,7 @@ class OTPManager:
     def send_notification_email(to_email, subject, body):
         """Send a plain notification email (not an OTP).
 
-        Reuses the same SMTP infrastructure as OTP emails.
+        Reuses the same Gmail API HTTPS service as OTP emails.
         Returns an ``EmailDeliveryResult``.  Callers that only need a
         success/failure boolean can use ``bool(result)``.
         """

@@ -1,8 +1,8 @@
 """Durable, idempotent notification delivery for account and session events.
 
-This module intentionally reuses the existing SMTP infrastructure in
-``utils.otp.OTPManager`` (the same transport that sends OTP emails) so that no
-new credentials, environment variables, or SMTP configuration are introduced.
+This module intentionally reuses the centralized Gmail API HTTPS transport in
+``utils.gmail_service.GmailEmailService`` (invoked via ``utils.otp.OTPManager``)
+so all transactional and OTP emails share one secure delivery path.
 
 Design goals
 ------------
@@ -88,9 +88,9 @@ TEMPLATES = {
 
 
 def deliver(recipient_email, subject, body):
-    """Attempt a single SMTP send through the existing mail transport.
+    """Attempt a single Gmail API HTTPS send through the centralized mail transport.
 
-    Always returns a three-state ``EmailDeliveryResult``. SMTP details and
+    Always returns a three-state ``EmailDeliveryResult``. Credentials and
     message content are never written to logs.
     """
     if not recipient_email:
@@ -114,7 +114,7 @@ def deliver(recipient_email, subject, body):
         )
     except Exception as exc:
         log.warning(
-            'SMTP phase=unknown outcome=ambiguous recipient=%s exception=%s retry=no',
+            'Gmail API phase=unknown outcome=ambiguous recipient=%s exception=%s retry=no',
             _mask_email(recipient_email),
             type(exc).__name__,
         )
@@ -239,7 +239,7 @@ class NotificationService:
                         ),
                         last_error=(
                             delivery.exception_type
-                            if configured else 'smtp_not_configured'
+                            if configured else 'email_not_configured'
                         ),
                     )
             finally:
@@ -269,7 +269,7 @@ class NotificationService:
                 related_id=None, dedupe_key=None, conn=None):
         """Durably insert a notification job without attempting synchronous delivery.
 
-        Unlike :meth:`send_or_enqueue`, this method **never** calls SMTP — it
+        Unlike :meth:`send_or_enqueue`, this method **never** calls Gmail API — it
         inserts a row with ``status = 'pending'`` so a background worker can
         deliver the email later.  This keeps the HTTP request fast and ensures
         the notification survives even if the provider is temporarily unreachable.
@@ -374,7 +374,7 @@ class NotificationService:
     def process_pending(limit=100, max_attempts=None):
         """Claim and deliver eligible jobs, returning ``(processed, sent)``.
 
-        A job is committed as ``processing`` before SMTP starts. Stale claims
+        A job is committed as ``processing`` before email delivery starts. Stale claims
         become ``ambiguous`` because a worker may have died after submission;
         automatically retrying them could send duplicates.
         """
@@ -517,7 +517,7 @@ def send_template_notification(purpose, recipient_email, related_id=None,
                                dedupe_key=None):
     """Convenience wrapper that pulls the subject/body for a known purpose.
 
-    Attempts synchronous SMTP delivery first, falling back to the queue.
+    Attempts synchronous Gmail API delivery first, falling back to the queue.
     Returns one of the ``NotificationService.RESULT_*`` constants.
     """
     template = TEMPLATES.get(purpose)
@@ -535,12 +535,12 @@ def send_template_notification(purpose, recipient_email, related_id=None,
 
 def queue_template_notification(purpose, recipient_email, related_id=None,
                                 dedupe_key=None, conn=None):
-    """Durably enqueue a template notification without attempting SMTP.
+    """Durably enqueue a template notification without calling Gmail API directly.
 
     Unlike :func:`send_template_notification`, this always stores the job as
     ``'pending'`` and lets the background worker deliver it later.  This keeps
     HTTP request handlers fast and decouples account-deletion notifications
-    from live SMTP availability.
+    from live API availability.
 
     Accepts an optional ``conn`` for transactional use (insertion without commit).
     Returns one of the ``NotificationService.RESULT_*`` constants.

@@ -281,7 +281,7 @@ def send_otp():
             'remaining_resends': remaining,
         }
     if result.is_ambiguous:
-        # The SMTP server may have accepted the message before disconnecting.
+        # The API may have accepted the message before the request timed out.
         # Do not increment the resend counter so the user can retry if the
         # code never arrives.
         remaining = OTPManager.get_resend_remaining(email, purpose)
@@ -429,7 +429,7 @@ def _handle_credential_step():
     session.permanent = True
 
     if not OTPManager.is_configured():
-        _log_auth('otp_delivery_skipped', reason='smtp_not_configured',
+        _log_auth('otp_delivery_skipped', reason='email_not_configured',
                   redirect_to='auth.login')
         flash("We couldn't send the verification code. Please try again later.", 'danger')
         _clear_login_state()
@@ -458,10 +458,10 @@ def _handle_credential_step():
         )
     if result.is_ambiguous:
         _log_auth('otp_send_ambiguous', email=_mask_email(email))
-        # The SMTP server accepted the message data but disconnected before
-        # confirming with a 250 reply.  The email may have been delivered —
-        # keep the pending OTP state and show the verification screen so the
-        # user can enter the code they received.
+        # The request timed out while reading the Gmail API response; the
+        # email may already have been queued for delivery. Keep the pending
+        # OTP state and show the verification screen so the user can enter
+        # the code they received.
         flash(
             'We sent the verification code to your email address. '
             'If you do not see it within a few minutes, please check your '

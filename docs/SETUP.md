@@ -45,17 +45,14 @@ pip install -r requirements.txt
 
 **Detailed database setup and recovery**: See [DATABASE_SETUP.md](DATABASE_SETUP.md)
 
-### Email (OTP) Configuration
+### Email (Gmail API over HTTPS) Configuration
 | Variable | Purpose | Default |
 |---|---|---|
-| `MAIL_SERVER` | SMTP server hostname | `smtp.gmail.com` |
-| `MAIL_PORT` | SMTP port | `587` |
-| `MAIL_USERNAME` | SMTP username (sender email) | (empty) |
-| `MAIL_PASSWORD` | SMTP password or App Password | (empty) |
-| `MAIL_CONNECT_TIMEOUT` | SMTP connection timeout (seconds) | `3` |
-| `MAIL_TIMEOUT` | SMTP operation timeout (seconds) | `10` |
-
-**Gmail note**: If 2FA is enabled, use an App Password, not your regular password.
+| `GOOGLE_CLIENT_ID` | Google Cloud OAuth 2.0 Client ID | (empty) |
+| `GOOGLE_CLIENT_SECRET` | Google Cloud OAuth 2.0 Client Secret | (empty) |
+| `GMAIL_REFRESH_TOKEN` | Offline OAuth 2.0 refresh token (`gmail.send` scope) | (empty) |
+| `GMAIL_SENDER_EMAIL` | Gmail sender address (`userId="me"`) | (empty) |
+| `GMAIL_API_TIMEOUT` | HTTPS request timeout (seconds) | `15` |
 
 **Detailed email setup**: See [EMAIL_SETUP.md](EMAIL_SETUP.md)
 

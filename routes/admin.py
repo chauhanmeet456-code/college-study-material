@@ -1,4 +1,4 @@
-from flask import Blueprint, render_template, request, redirect, url_for, flash, session, jsonify
+from flask import Blueprint, current_app, render_template, request, redirect, url_for, flash, session, jsonify
 from werkzeug.utils import secure_filename
 import logging
 import mimetypes
@@ -667,7 +667,7 @@ def delete_user(user_id):
             # Enqueue the account-deletion notification transactionally: if the
             # enqueue fails (e.g. DB error) the whole transaction rolls back and
             # the deletion is not committed — preventing an orphaned user with
-            # no notification queued.  SMTP delivery itself is deferred to the
+            # no notification queued.  Email delivery itself is deferred to the
             # background worker, so the HTTP request is not blocked.
             if deleted and user_email:
                 from utils.notifications import queue_template_notification
@@ -874,11 +874,14 @@ def admin_forgot_password():
         expires_at = datetime.utcnow() + timedelta(hours=1)
         Admin.set_reset_token(admin['id'], token, expires_at)
         reset_link = url_for('admin.admin_reset_password', token=token, _external=True)
-        if Config.MAIL_USERNAME and Config.MAIL_PASSWORD:
-            from utils.otp import OTPManager
+        from utils.otp import OTPManager
+        if OTPManager.is_configured():
             body = f'Click this link to reset your admin password: <a href="{reset_link}">Reset Password</a><br><br>If you did not request this, please ignore this email.'
-            OTPManager.send_email(email, 'Reset your StudyHub admin password', body)
-            flash('Password reset link sent to your email.', 'success')
+            delivery = OTPManager.send_email(email, 'Reset your StudyHub admin password', body)
+            if delivery and delivery.is_success:
+                flash('Password reset link sent to your email.', 'success')
+            else:
+                flash('We could not send the password reset email. Please try again later.', 'danger')
         else:
             flash('Reset link: ' + reset_link, 'info')
         return redirect(url_for('admin.admin_login'))
@@ -929,7 +932,9 @@ def _active_session_for_user(user_id):
 
 
 def _admin_client_ip():
-    if Config.TRUST_PROXY_HEADERS:
+    if 'werkzeug.proxy_fix.orig' in request.environ:
+        return request.remote_addr
+    if current_app.config.get('TRUST_PROXY_HEADERS') or Config.TRUST_PROXY_HEADERS:
         forwarded = request.headers.get('X-Forwarded-For', '')
         if forwarded:
             return forwarded.split(',')[0].strip()

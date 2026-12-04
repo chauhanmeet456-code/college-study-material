@@ -218,7 +218,7 @@ def confirm_delete_account():
                 deleted = False
                 notification_result = None
                 # Transactional: delete user AND enqueue notification together.
-                # SMTP delivery is deferred to the background worker, so the
+                # Email delivery is deferred to the background worker, so the
                 # HTTP response is not blocked by Gmail delays.
                 with immediate_transaction() as conn:
                     deleted = User.delete(user_id, conn=conn)
