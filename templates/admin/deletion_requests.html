@@ -36,12 +36,11 @@
             <div class="d-flex align-items-center gap-2">
               {% set user_avatar_url = profile_image_url(user.profile_image) %}
               {% if user_avatar_url %}
-              <img src="{{ user_avatar_url }}" class="rounded-circle border" style="width: 34px; height: 34px; object-fit: cover" alt="" />
-              {% else %}
-              <div class="rounded-circle bg-warning bg-opacity-10 text-dark border border-warning border-opacity-25 d-flex align-items-center justify-content-center font-serif fw-bold" style="width: 34px; height: 34px; font-size: 0.9rem;">
-                {{ user.name[0]|upper }}
-              </div>
+              <img src="{{ user_avatar_url }}" class="rounded-circle border" style="width: 34px; height: 34px; object-fit: cover" alt="" data-avatar-img />
               {% endif %}
+              <div class="rounded-circle bg-warning bg-opacity-10 text-dark border border-warning border-opacity-25 d-flex align-items-center justify-content-center font-serif fw-bold{% if user_avatar_url %} d-none{% endif %}" style="width: 34px; height: 34px; font-size: 0.9rem;" data-avatar-fallback>
+                {{ (user.name or '?')[0]|upper }}
+              </div>
               <span class="fw-medium">{{ user.name }}</span>
             </div>
           </td>

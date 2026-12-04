@@ -59,12 +59,11 @@
             <div class="d-flex align-items-center gap-2">
               {% set user_avatar_url = profile_image_url(user.profile_image) %}
               {% if user_avatar_url %}
-              <img src="{{ user_avatar_url }}" class="rounded-circle border" style="width: 34px; height: 34px; object-fit: cover" alt="" />
-              {% else %}
-              <div class="rounded-circle bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 d-flex align-items-center justify-content-center font-serif fw-bold" style="width: 34px; height: 34px; font-size: 0.9rem;">
-                {{ user.name[0]|upper }}
-              </div>
+              <img src="{{ user_avatar_url }}" class="rounded-circle border" style="width: 34px; height: 34px; object-fit: cover" alt="" data-avatar-img />
               {% endif %}
+              <div class="rounded-circle bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 d-flex align-items-center justify-content-center font-serif fw-bold{% if user_avatar_url %} d-none{% endif %}" style="width: 34px; height: 34px; font-size: 0.9rem;" data-avatar-fallback>
+                {{ (user.name or '?')[0]|upper }}
+              </div>
               <div>
                 <span class="fw-medium text-secondary text-decoration-line-through">{{ user.name }}</span>
                 <span class="badge bg-danger bg-opacity-10 text-danger ms-1 font-mono" style="font-size:0.65rem;">PURGED</span>

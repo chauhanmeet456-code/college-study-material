@@ -21,12 +21,11 @@
                 <div class="card-body p-4 text-center">
                     {% set avatar_url = profile_image_url(user.profile_image) %}
                     {% if avatar_url %}
-                        <img src="{{ avatar_url }}" alt="Profile Photo" class="profile-img-preview mb-3" style="width:110px;height:110px;border-radius:50%;object-fit:cover;border:2px solid var(--border-color);">
-                    {% else %}
-                        <div class="mx-auto mb-3 d-flex align-items-center justify-content-center fw-bold font-serif" style="width:110px;height:110px;border-radius:50%;background-color:rgba(30,58,138,0.08);color:var(--primary);font-size:2.5rem;border:2px solid var(--border-color);">
-                            {{ user.name[0]|upper }}
-                        </div>
+                        <img src="{{ avatar_url }}" alt="Profile Photo" class="profile-img-preview mb-3" style="width:110px;height:110px;border-radius:50%;object-fit:cover;border:2px solid var(--border-color);" data-avatar-img>
                     {% endif %}
+                    <div class="mx-auto mb-3 d-flex align-items-center justify-content-center fw-bold font-serif{% if avatar_url %} d-none{% endif %}" style="width:110px;height:110px;border-radius:50%;background-color:rgba(30,58,138,0.08);color:var(--primary);font-size:2.5rem;border:2px solid var(--border-color);" data-avatar-fallback>
+                        {{ (user.name or '?')[0]|upper }}
+                    </div>
                     <h2 class="h5 fw-semibold mb-1">{{ user.name }}</h2>
                     <p class="text-secondary small font-mono mb-2">{{ user.email }}</p>
                     <span class="badge-category text-primary-custom mb-3 d-inline-block">Enrolled Student</span>
@@ -48,7 +47,7 @@
                             <i class="fas fa-camera me-1" aria-hidden="true"></i>Upload Photo
                         </button>
                     </form>
-                    {% if avatar_url %}
+                    {% if avatar_url or (user.profile_image and user.profile_image != 'default.png') %}
                     <form method="POST" action="{{ url_for('user.delete_profile_image') }}" class="mt-2">
                         {{ csrf_input() }}
                         <button type="submit" class="btn btn-outline-secondary btn-sm w-100">

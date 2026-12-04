@@ -78,12 +78,11 @@
             <div class="d-flex align-items-center gap-2">
               {% set user_avatar_url = profile_image_url(user.profile_image) %}
               {% if user_avatar_url %}
-              <img src="{{ user_avatar_url }}" class="rounded-circle border" style="width: 34px; height: 34px; object-fit: cover" alt="" />
-              {% else %}
-              <div class="d-flex align-items-center justify-content-center rounded-circle font-mono fw-bold" style="width: 34px; height: 34px; background-color: rgba(30, 58, 138, 0.08); color: var(--primary); font-size: 0.85rem; border: 1px solid var(--border-color);">
-                {{ user.name[0]|upper }}
-              </div>
+              <img src="{{ user_avatar_url }}" class="rounded-circle border" style="width: 34px; height: 34px; object-fit: cover" alt="" data-avatar-img />
               {% endif %}
+              <div class="d-flex align-items-center justify-content-center rounded-circle font-mono fw-bold{% if user_avatar_url %} d-none{% endif %}" style="width: 34px; height: 34px; background-color: rgba(30, 58, 138, 0.08); color: var(--primary); font-size: 0.85rem; border: 1px solid var(--border-color);" data-avatar-fallback>
+                {{ (user.name or '?')[0]|upper }}
+              </div>
               <a href="{{ url_for('admin.view_user', user_id=user.id) }}" class="fw-semibold text-body text-decoration-none">
                 {{ user.name }}
               </a>

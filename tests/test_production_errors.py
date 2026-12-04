@@ -30,6 +30,7 @@ def _init_prod_fix_db(db_path):
             profile_image TEXT,
             is_active INTEGER DEFAULT 1,
             deleted_by_user INTEGER DEFAULT 0,
+            deletion_requested_at DATETIME,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             last_login DATETIME,
             deletion_processed DATETIME
@@ -806,3 +807,126 @@ def test_whatsapp_og_image_generation_metadata_and_diagnostics(prod_app, monkeyp
         bad_html = client.get('/').get_data(as_text=True)
         assert 'property="og:image"' not in bad_html
         assert bad_origin not in bad_html
+
+
+def test_admin_users_profile_image_fallback_and_b2_retrieval(prod_app, monkeypatch):
+    """Verify student list renders B2/local avatars and handles missing legacy paths without broken icons."""
+    from utils.database import get_connection
+
+    class FakeB2Storage:
+        is_configured = True
+        bucket_name = 'test-bucket'
+
+        def __init__(self):
+            self.objects = {
+                'profiles/legacy_in_b2.jpeg': b'\xff\xd8\xff\xe0legacy',
+                'profiles/120/avatar.png': b'\x89PNG\r\n\x1a\n',
+            }
+
+        def object_exists(self, key):
+            return key in self.objects
+
+        def get_presigned_url(self, key, download_name=None, inline=True):
+            return f'https://b2.example.test/{key}?signed=1'
+
+    fake_storage = FakeB2Storage()
+    monkeypatch.setattr('routes.main.get_storage', lambda: fake_storage)
+    monkeypatch.setattr('utils.storage.get_storage', lambda: fake_storage)
+
+    with prod_app.app_context():
+        conn = get_connection()
+        conn.execute(
+            "INSERT INTO admins (id, name, username, email, password_hash) "
+            "VALUES (1, 'Admin One', 'admin1', 'admin1@example.test', ?)",
+            (generate_password_hash('AdminPass123!'),),
+        )
+        # User 119: orphaned legacy ephemeral path (not on disk, not in B2)
+        conn.execute(
+            "INSERT INTO users (id, name, email, password_hash, profile_image, is_active, deleted_by_user) "
+            "VALUES (119, 'Meet Chauhan', 'meet@example.test', ?, 'profiles/24eef9efdc32494ca11e9bd71e6b8cde.jpeg', 1, 0)",
+            (generate_password_hash('SecretPass123!'),),
+        )
+        # User 120: persistent Backblaze B2 avatar
+        conn.execute(
+            "INSERT INTO users (id, name, email, password_hash, profile_image, is_active, deleted_by_user) "
+            "VALUES (120, 'B2 Student', 'b2@example.test', ?, 'b2://profiles/120/avatar.png', 1, 0)",
+            (generate_password_hash('SecretPass123!'),),
+        )
+        # User 121: legacy path present in Backblaze B2 without b2:// prefix
+        conn.execute(
+            "INSERT INTO users (id, name, email, password_hash, profile_image, is_active, deleted_by_user) "
+            "VALUES (121, 'Legacy B2 User', 'legacyb2@example.test', ?, 'profiles/legacy_in_b2.jpeg', 1, 0)",
+            (generate_password_hash('SecretPass123!'),),
+        )
+        conn.commit()
+        conn.close()
+
+    client = prod_app.test_client()
+    with client.session_transaction() as sess:
+        sess['admin_id'] = 1
+        sess['admin_name'] = 'Admin One'
+
+    # 1. On Render (IS_RENDER=True), missing legacy paths omit doomed <img> 404s and show initial avatar,
+    #    while B2-backed avatars (both b2:// and legacy keys in B2) render valid URLs + fallback nodes.
+    monkeypatch.setitem(prod_app.config, 'IS_RENDER', True)
+    resp_render = client.get('/admin/users')
+    assert resp_render.status_code == 200
+    html_render = resp_render.get_data(as_text=True)
+    assert 'Meet Chauhan' in html_render
+    assert '24eef9efdc32494ca11e9bd71e6b8cde.jpeg' not in html_render
+    assert 'src="/uploads/profiles/120/avatar.png"' in html_render
+    assert 'src="/static/uploads/profiles/legacy_in_b2.jpeg"' in html_render
+    assert 'data-avatar-fallback' in html_render
+
+    # 2. Both /uploads/profiles/... and /static/uploads/profiles/... serve B2 presigned redirects (and 404 when absent)
+    b2_resp = client.get('/uploads/profiles/120/avatar.png', follow_redirects=False)
+    assert b2_resp.status_code == 302
+    assert b2_resp.headers['Location'] == 'https://b2.example.test/profiles/120/avatar.png?signed=1'
+    assert b2_resp.headers.get('Cache-Control') == 'private, no-store'
+
+    legacy_b2_resp = client.get('/static/uploads/profiles/legacy_in_b2.jpeg', follow_redirects=False)
+    assert legacy_b2_resp.status_code == 302
+    assert legacy_b2_resp.headers['Location'] == 'https://b2.example.test/profiles/legacy_in_b2.jpeg?signed=1'
+
+    missing_resp = client.get('/static/uploads/profiles/24eef9efdc32494ca11e9bd71e6b8cde.jpeg', follow_redirects=False)
+    assert missing_resp.status_code == 404
+
+    # 3. When IS_RENDER=False and a legacy file is missing locally, template still provides data-avatar-fallback
+    monkeypatch.setitem(prod_app.config, 'IS_RENDER', False)
+    resp_dev = client.get('/admin/users')
+    assert resp_dev.status_code == 200
+    html_dev = resp_dev.get_data(as_text=True)
+    assert 'src="/static/uploads/profiles/24eef9efdc32494ca11e9bd71e6b8cde.jpeg"' in html_dev
+    assert 'data-avatar-img' in html_dev
+    assert 'data-avatar-fallback' in html_dev
+
+    # 4. Also verify user detail dossier renders cleanly without breaking on missing legacy photo
+    monkeypatch.setitem(prod_app.config, 'IS_RENDER', True)
+    detail_resp = client.get('/admin/users/119')
+    assert detail_resp.status_code == 200
+    detail_html = detail_resp.get_data(as_text=True)
+    assert 'Meet Chauhan' in detail_html
+    assert 'src="/static/uploads/profiles/24eef9efdc32494ca11e9bd71e6b8cde.jpeg"' not in detail_html
+
+
+def test_b2_profile_presigned_url_sets_image_content_type(monkeypatch):
+    """Ensure B2 presigned URLs for inline profile photos explicitly set ResponseContentType."""
+    from utils.storage import B2Storage
+
+    captured = {}
+
+    class StubClient:
+        def generate_presigned_url(self, operation, Params, ExpiresIn):
+            captured['operation'] = operation
+            captured['params'] = dict(Params)
+            captured['expires'] = ExpiresIn
+            return 'https://b2.example.test/signed'
+
+    storage = B2Storage()
+    monkeypatch.setattr(Config, 'B2_BUCKET_NAME', 'studyhub-bucket')
+    monkeypatch.setattr(storage, '_client', lambda log_errors=True: StubClient())
+
+    url = storage.get_presigned_url('profiles/119/photo.jpeg', inline=True)
+    assert url == 'https://b2.example.test/signed'
+    assert captured['params']['ResponseContentDisposition'] == 'inline'
+    assert captured['params']['ResponseContentType'] == 'image/jpeg'

@@ -3,6 +3,7 @@ import hashlib
 import ipaddress
 import json
 import os
+import threading
 import time
 import uuid
 import re
@@ -33,7 +34,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from config import Config
 from models.session import UserSession, hash_session_token
-from routes.main import main_bp
+from routes.main import main_bp, resolve_local_upload_path
 from routes.auth import auth_bp
 from routes.user import user_bp
 from routes.admin import admin_bp
@@ -53,7 +54,13 @@ from utils.cookie_consent import get_cookie_preferences
 from utils.realtime import init_socketio
 from utils.google_oauth import google_oauth_enabled, init_google_oauth
 from utils.seo import build_seo_context, clean_meta_description
-from utils.storage import b2_key, is_b2_path
+import utils.storage
+from utils.storage import B2StorageError, b2_key, is_b2_path
+
+_LEGACY_B2_PROFILE_CACHE = {}
+_LEGACY_B2_PROFILE_CACHE_LOCK = threading.Lock()
+_LEGACY_B2_PROFILE_CACHE_TTL = 60.0
+_LEGACY_B2_PROFILE_CACHE_MAX = 512
 
 # Endpoints that must not trigger a session validity check, because running it
 # would be circular (login, logout, OTP exchange, admin auth) or pointless
@@ -655,6 +662,29 @@ def _static_asset_url(filename):
     return url_for('static', filename=filename, v=version)
 
 
+def _legacy_b2_profile_exists(storage, key):
+    """Check whether a legacy ``profiles/...`` key exists in B2 with short TTL caching."""
+    cache_key = (id(storage), getattr(storage, 'bucket_name', ''), key)
+    now = time.monotonic()
+    with _LEGACY_B2_PROFILE_CACHE_LOCK:
+        cached = _LEGACY_B2_PROFILE_CACHE.get(cache_key)
+        if cached is not None and (now - cached[1]) < _LEGACY_B2_PROFILE_CACHE_TTL:
+            return cached[0]
+
+    try:
+        exists = bool(storage.object_exists(key))
+    except B2StorageError:
+        return False
+    except Exception:
+        return False
+
+    with _LEGACY_B2_PROFILE_CACHE_LOCK:
+        if len(_LEGACY_B2_PROFILE_CACHE) >= _LEGACY_B2_PROFILE_CACHE_MAX:
+            _LEGACY_B2_PROFILE_CACHE.clear()
+        _LEGACY_B2_PROFILE_CACHE[cache_key] = (exists, now)
+    return exists
+
+
 def _profile_image_url(profile_image):
     """Return a display URL for a stored profile image path or None for default."""
     if not profile_image or not isinstance(profile_image, str):
@@ -668,7 +698,32 @@ def _profile_image_url(profile_image):
         except Exception:
             return None
         return url_for('main.serve_uploaded_file', filepath=key)
-    return url_for('static', filename='uploads/' + cleaned.lstrip('/'))
+
+    parts, local_path = resolve_local_upload_path(cleaned)
+    if not parts:
+        return None
+    normalized = '/'.join(parts)
+    if normalized == 'default.png':
+        return None
+    if local_path:
+        return url_for('static', filename='uploads/' + normalized)
+
+    is_render = bool(
+        current_app.config.get('IS_RENDER', Config.IS_RENDER)
+        if current_app
+        else Config.IS_RENDER
+    )
+    if not is_render:
+        return url_for('static', filename='uploads/' + normalized)
+
+    if parts[0].lower() != 'profiles':
+        return None
+    storage = utils.storage.get_storage()
+    if not storage.is_configured:
+        return None
+    if _legacy_b2_profile_exists(storage, normalized):
+        return url_for('static', filename='uploads/' + normalized)
+    return None
 
 
 def _is_admin_endpoint(endpoint):

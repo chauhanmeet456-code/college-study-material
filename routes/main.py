@@ -611,18 +611,21 @@ def download_material(material_id):
     filename = os.path.basename(disk_path)
     return send_from_directory(directory, filename, as_attachment=True, download_name=download_name, conditional=True)
 
-@main_bp.route('/static/uploads/<path:filepath>')
-@main_bp.route('/uploads/<path:filepath>')
-def serve_uploaded_file(filepath):
-    """Fallback handler for uploaded files to support custom UPLOAD_FOLDER and case-insensitive matching."""
+def resolve_local_upload_path(filepath):
+    """Normalize an upload relative path and return ``(parts, local_disk_path)``.
+
+    Returns ``(None, None)`` if the path is empty or contains traversal segments.
+    """
+    if not filepath or not isinstance(filepath, str):
+        return None, None
     decoded_path = urllib.parse.unquote(filepath).strip('/\\')
     parts = [p for p in decoded_path.replace('\\', '/').split('/') if p]
-    if any(part in ('.', '..') for part in parts):
-        abort(404)
+    if not parts or any(part in ('.', '..') for part in parts):
+        return None, None
     while parts and parts[0].lower() in ('static', 'uploads'):
         parts.pop(0)
     if not parts:
-        abort(404)
+        return None, None
 
     candidate_roots = []
     if Config.UPLOAD_FOLDER:
@@ -638,10 +641,23 @@ def serve_uploaded_file(filepath):
         seen.add(root)
         direct = os.path.realpath(os.path.join(root, *parts))
         if _is_path_within(root, direct) and os.path.isfile(direct):
-            return send_from_directory(os.path.dirname(direct), os.path.basename(direct), conditional=True)
+            return parts, direct
         matched = _find_file_case_insensitive(root, parts)
         if matched and _is_path_within(root, matched) and os.path.isfile(matched):
-            return send_from_directory(os.path.dirname(matched), os.path.basename(matched), conditional=True)
+            return parts, matched
+
+    return parts, None
+
+
+@main_bp.route('/static/uploads/<path:filepath>')
+@main_bp.route('/uploads/<path:filepath>')
+def serve_uploaded_file(filepath):
+    """Fallback handler for uploaded files to support custom UPLOAD_FOLDER and case-insensitive matching."""
+    parts, local_path = resolve_local_upload_path(filepath)
+    if not parts:
+        abort(404)
+    if local_path:
+        return send_from_directory(os.path.dirname(local_path), os.path.basename(local_path), conditional=True)
 
     # Persistent Backblaze B2 fallback strictly for user profile photos.
     if parts[0].lower() == 'profiles':

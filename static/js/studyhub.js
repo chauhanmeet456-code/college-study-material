@@ -704,6 +704,33 @@
             saveConsent(button.dataset.cookieChoice, accepts);
         });
     });
+    function activateAvatarFallback(img) {
+        if (!img || img.tagName !== 'IMG') {
+            return;
+        }
+        var isAvatar = img.hasAttribute('data-avatar-img')
+            || Boolean(img.closest('.studyhub-bottom-nav__profile-avatar'));
+        if (!isAvatar) {
+            return;
+        }
+        img.classList.add('d-none');
+        var container = img.parentElement;
+        var fallback = container ? container.querySelector('[data-avatar-fallback]') : null;
+        if (fallback) {
+            fallback.classList.remove('d-none');
+        }
+    }
+
+    document.addEventListener('error', function (event) {
+        activateAvatarFallback(event.target);
+    }, true);
+
+    document.querySelectorAll('img[data-avatar-img], .studyhub-bottom-nav__profile-avatar img').forEach(function (img) {
+        if (img.complete && img.naturalWidth === 0) {
+            activateAvatarFallback(img);
+        }
+    });
+
     var saveCookieSettings = document.getElementById('saveCookieSettings');
     if (saveCookieSettings) {
         saveCookieSettings.addEventListener('click', function () {

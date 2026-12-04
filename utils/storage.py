@@ -62,6 +62,22 @@ def _record_storage_timing(operation, elapsed_ms):
     )
 
 
+_PROFILE_IMAGE_CONTENT_TYPES = {
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.gif': 'image/gif',
+    '.webp': 'image/webp',
+}
+
+
+def _profile_response_content_type(key):
+    if not isinstance(key, str) or not key.lower().startswith('profiles/'):
+        return None
+    _, ext = os.path.splitext(key.lower())
+    return _PROFILE_IMAGE_CONTENT_TYPES.get(ext)
+
+
 class B2Storage:
     def __init__(self):
         self._s3 = None
@@ -275,6 +291,10 @@ class B2Storage:
             'Key': key,
             'ResponseContentDisposition': disposition,
         }
+        if inline:
+            image_type = _profile_response_content_type(key)
+            if image_type:
+                params['ResponseContentType'] = image_type
         try:
             return self._client().generate_presigned_url(
                 'get_object',
