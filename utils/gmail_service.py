@@ -59,11 +59,19 @@ class EmailDeliveryResult:
     FAILURE = 'failure'
     AMBIGUOUS = 'ambiguous'
 
-    def __init__(self, status, retryable=False, phase=None, exception_type=None):
+    def __init__(
+        self,
+        status,
+        retryable=False,
+        phase=None,
+        exception_type=None,
+        status_code=None,
+    ):
         self.status = status
         self.retryable = retryable
         self.phase = phase
         self.exception_type = exception_type
+        self.status_code = status_code
 
     @property
     def is_success(self):
@@ -426,6 +434,7 @@ class GmailEmailService:
                 retryable=retryable,
                 phase=phase,
                 exception_type=type(exc).__name__,
+                status_code=status_code,
             ),
             retryable,
             phase,
@@ -516,13 +525,21 @@ class GmailEmailService:
                 raise RuntimeError('Gmail API returned an unexpected response without message id.')
 
             _logger.info(
-                'Gmail API phase=%s outcome=success elapsed=%.3fs endpoint=%s recipient=%s',
+                'Gmail API phase=%s outcome=success status=200 elapsed=%.3fs endpoint=%s recipient=%s',
                 phase,
                 time.monotonic() - start,
                 GMAIL_API_ENDPOINT,
                 GmailEmailService.mask_email(to_email),
             )
-            return RESULT_SUCCESS, False, phase
+            return (
+                EmailDeliveryResult(
+                    EmailDeliveryResult.SUCCESS,
+                    phase=phase,
+                    status_code=200,
+                ),
+                False,
+                phase,
+            )
 
         except RefreshError as exc:
             return GmailEmailService._failure_result(

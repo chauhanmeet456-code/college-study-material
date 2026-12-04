@@ -230,9 +230,11 @@ def _record_failed_login(user_id, email, category='invalid_credentials'):
 @auth_bp.route('/api/send-otp', methods=['POST'])
 @csrf_protect
 def send_otp():
-    data = request.get_json()
-    email = data.get('email', '').strip()
-    purpose = data.get('purpose', 'login')
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, Mapping):
+        data = {}
+    email = str(data.get('email') or '').strip()
+    purpose = str(data.get('purpose') or 'login').strip() or 'login'
 
     if not email:
         return {'success': False, 'message': 'Email is required'}, 400
@@ -263,6 +265,14 @@ def send_otp():
             }, 429
 
     if not OTPManager.is_configured():
+        _log_auth(
+            'api_send_otp_delivery',
+            purpose=purpose,
+            delivery_result='failure',
+            phase='config',
+            status='none',
+            exception='GmailNotConfigured',
+        )
         return {
             'success': False,
             'message': "We couldn't send the verification code. Please try again later.",
@@ -272,7 +282,29 @@ def send_otp():
     OTPManager.store_otp(email, otp, purpose, ip_address=_client_ip())
 
     result = OTPManager.send_otp_email(email, otp, purpose)
-    if result.is_success:
+    is_success = bool(
+        result is not None and getattr(result, 'is_success', False) is True
+    )
+    is_ambiguous = bool(
+        not is_success
+        and result is not None
+        and getattr(result, 'is_ambiguous', False) is True
+    )
+    outcome = 'success' if is_success else ('ambiguous' if is_ambiguous else 'failure')
+    phase = getattr(result, 'phase', None) or 'none'
+    status_code = getattr(result, 'status_code', None)
+    exception_type = getattr(result, 'exception_type', None) or 'none'
+
+    _log_auth(
+        'api_send_otp_delivery',
+        purpose=purpose,
+        delivery_result=outcome,
+        phase=phase,
+        status=status_code if status_code is not None else 'none',
+        exception=exception_type,
+    )
+
+    if is_success:
         OTPManager.increment_resend_count(email, purpose)
         remaining = OTPManager.get_resend_remaining(email, purpose)
         return {
@@ -280,7 +312,7 @@ def send_otp():
             'message': 'Verification code sent to your email address.',
             'remaining_resends': remaining,
         }
-    if result.is_ambiguous:
+    if is_ambiguous:
         # The API may have accepted the message before the request timed out.
         # Do not increment the resend counter so the user can retry if the
         # code never arrives.

@@ -184,7 +184,8 @@
             }
         });
         document.addEventListener('click', function (event) {
-            if (!searchContainer.contains(event.target)) closeSuggestions();
+            if (!searchContainer || !searchContainer.contains(event.target)) 
+                closeSuggestions();
         });
     }
 

@@ -657,3 +657,139 @@ def test_http_error_diagnostic_logging_and_redaction(gmail_app, caplog):
     assert 'exception=HttpError' in caplog.text
     assert 'never-leak-this' not in caplog.text
     assert 'student@example.test' not in caplog.text
+
+
+def test_api_send_otp_success_failure_and_ambiguous_gmail_results(gmail_app, caplog):
+    """Verify /api/send-otp traces through OTPManager.send_email -> GmailEmailService for success, failure, and ambiguous results."""
+    import logging
+    import socket
+
+    client = gmail_app.test_client()
+    client.get('/login')
+    with client.session_transaction() as sess:
+        csrf = sess['_csrf_token']
+
+    send_email_calls = []
+    orig_send_email = OTPManager.send_email
+
+    def spy_send_email(to_email, subject, body, **kwargs):
+        res = orig_send_email(to_email, subject, body, **kwargs)
+        send_email_calls.append(res)
+        return res
+
+    def build_with_exec(exec_fn):
+        def _build(service_name, version, http=None, cache_discovery=False):
+            class _Exec:
+                def execute(self, num_retries=0):
+                    return exec_fn()
+
+            class _Msgs:
+                def send(self, userId='me', body=None):
+                    return _Exec()
+
+            class _Users:
+                def messages(self):
+                    return _Msgs()
+
+            class _Svc:
+                def users(self):
+                    return _Users()
+
+            return _Svc()
+
+        return _build
+
+    with patch.object(OTPManager, 'send_email', side_effect=spy_send_email):
+        # 1. Successful Gmail API delivery (200 + message id)
+        caplog.clear()
+        with caplog.at_level(logging.INFO, logger='studyhub.auth'), \
+             patch('google.oauth2.credentials.Credentials.refresh', lambda self, req: setattr(self, 'token', 'ya29.secret-tok')), \
+             patch('utils.gmail_service.build', side_effect=build_with_exec(lambda: {'id': 'gmail-otp-1'})):
+            r_ok = client.post(
+                '/api/send-otp',
+                json={'email': 'student@example.test', 'purpose': 'login'},
+                headers={'X-CSRF-Token': csrf},
+            )
+
+        assert r_ok.status_code == 200
+        d_ok = r_ok.get_json()
+        assert d_ok['success'] is True
+        assert d_ok['remaining_resends'] == 2
+        assert len(send_email_calls) == 1
+        assert send_email_calls[-1].is_success
+        assert send_email_calls[-1].phase == 'send'
+        assert send_email_calls[-1].status_code == 200
+        assert 'delivery_result=success' in caplog.text
+        assert 'phase=send' in caplog.text
+        assert 'status=200' in caplog.text
+        assert 'exception=none' in caplog.text
+        with client.session_transaction() as sess:
+            otp_1 = sess['otp_login_student@example.test']['otp']
+        assert otp_1 not in caplog.text
+        assert 'student@example.test' not in caplog.text
+        assert 'ya29.secret-tok' not in caplog.text
+        assert 'oauth-client-secret-456' not in caplog.text
+        assert 'offline-refresh-token-789' not in caplog.text
+
+        # 2. Failed Gmail API delivery (403 accessNotConfigured) -> never returns success: true
+        caplog.clear()
+        err_403 = _http_error(403, 'accessNotConfigured')
+        with caplog.at_level(logging.INFO, logger='studyhub.auth'), \
+             patch('google.oauth2.credentials.Credentials.refresh', lambda self, req: setattr(self, 'token', 'tok')), \
+             patch('utils.gmail_service.build', side_effect=build_with_exec(lambda: (_ for _ in ()).throw(err_403))):
+            r_fail = client.post(
+                '/api/send-otp',
+                json={'email': 'student@example.test', 'purpose': 'login'},
+                headers={'X-CSRF-Token': csrf},
+            )
+
+        assert r_fail.status_code == 503
+        d_fail = r_fail.get_json()
+        assert d_fail['success'] is False
+        assert d_fail['remaining_resends'] == 2
+        assert len(send_email_calls) == 2
+        assert send_email_calls[-1].is_failure
+        assert 'delivery_result=failure' in caplog.text
+        assert 'phase=send' in caplog.text
+        assert 'status=403' in caplog.text
+        assert 'exception=HttpError' in caplog.text
+        with client.session_transaction() as sess:
+            otp_2 = sess['otp_login_student@example.test']['otp']
+        assert otp_2 not in caplog.text
+        assert 'student@example.test' not in caplog.text
+
+        # 3. Ambiguous Gmail API timeout during send -> returns 202 with success: False, ambiguous: True
+        caplog.clear()
+        with caplog.at_level(logging.INFO, logger='studyhub.auth'), \
+             patch('google.oauth2.credentials.Credentials.refresh', lambda self, req: setattr(self, 'token', 'tok')), \
+             patch('utils.gmail_service.build', side_effect=build_with_exec(lambda: (_ for _ in ()).throw(socket.timeout('read timed out')))):
+            r_amb = client.post(
+                '/api/send-otp',
+                json={'email': 'student@example.test', 'purpose': 'login'},
+                headers={'X-CSRF-Token': csrf},
+            )
+
+        assert r_amb.status_code == 202
+        d_amb = r_amb.get_json()
+        assert d_amb['success'] is False
+        assert d_amb['ambiguous'] is True
+        assert d_amb['remaining_resends'] == 2
+        assert len(send_email_calls) == 3
+        assert send_email_calls[-1].is_ambiguous
+        assert 'delivery_result=ambiguous' in caplog.text
+        assert 'phase=send' in caplog.text
+        assert 'exception=TimeoutError' in caplog.text or 'exception=timeout' in caplog.text
+        with client.session_transaction() as sess:
+            otp_3 = sess['otp_login_student@example.test']['otp']
+        assert otp_3 not in caplog.text
+        assert 'student@example.test' not in caplog.text
+
+    # 4. Unexpected non-EmailDeliveryResult return (e.g. raw True bool) must not return success: True
+    with patch.object(OTPManager, 'send_otp_email', return_value=True):
+        r_bad = client.post(
+            '/api/send-otp',
+            json={'email': 'student@example.test', 'purpose': 'login'},
+            headers={'X-CSRF-Token': csrf},
+        )
+    assert r_bad.status_code == 503
+    assert r_bad.get_json()['success'] is False
