@@ -643,6 +643,21 @@ def serve_uploaded_file(filepath):
         if matched and _is_path_within(root, matched) and os.path.isfile(matched):
             return send_from_directory(os.path.dirname(matched), os.path.basename(matched), conditional=True)
 
+    # Persistent Backblaze B2 fallback strictly for user profile photos.
+    if parts[0].lower() == 'profiles':
+        storage = get_storage()
+        if storage.is_configured:
+            key = '/'.join(parts)
+            try:
+                if storage.object_exists(key):
+                    signed_url = storage.get_presigned_url(key, inline=True)
+                    resp = redirect(signed_url, code=302)
+                    resp.headers['Cache-Control'] = 'private, no-store'
+                    return resp
+            except B2StorageError:
+                logger.exception('Could not fetch Backblaze profile photo %s.', key)
+                abort(503)
+
     abort(404)
 
 @main_bp.route('/favicon.ico')

@@ -76,8 +76,9 @@
         <tr>
           <td class="ps-3">
             <div class="d-flex align-items-center gap-2">
-              {% if user.profile_image and user.profile_image != 'default.png' %}
-              <img src="{{ url_for('static', filename='uploads/' + user.profile_image) }}" class="rounded-circle border" style="width: 34px; height: 34px; object-fit: cover" alt="" />
+              {% set user_avatar_url = profile_image_url(user.profile_image) %}
+              {% if user_avatar_url %}
+              <img src="{{ user_avatar_url }}" class="rounded-circle border" style="width: 34px; height: 34px; object-fit: cover" alt="" />
               {% else %}
               <div class="d-flex align-items-center justify-content-center rounded-circle font-mono fw-bold" style="width: 34px; height: 34px; background-color: rgba(30, 58, 138, 0.08); color: var(--primary); font-size: 0.85rem; border: 1px solid var(--border-color);">
                 {{ user.name[0]|upper }}

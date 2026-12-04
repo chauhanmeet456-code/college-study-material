@@ -622,7 +622,7 @@
         });
 
         refreshNotifications();
-        if (typeof window.io === 'function') {
+        if (!socket && typeof window.io === 'function') {
             try {
                 socket = window.io({
                     withCredentials: true,

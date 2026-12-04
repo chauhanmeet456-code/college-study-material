@@ -14,6 +14,7 @@ from email import encoders
 from email.mime.base import MIMEBase
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from email.utils import formatdate, make_msgid
 import html as html_lib
 import json
 import logging
@@ -24,6 +25,7 @@ import socket
 import ssl
 import threading
 import time
+import uuid
 
 import certifi
 import google_auth_httplib2
@@ -47,7 +49,9 @@ _HTML_TAG_RE = re.compile(r'<[^>]+>')
 class EmailDeliveryResult:
     """Three-state result for Gmail API delivery attempts.
 
-    * ``SUCCESS`` – Gmail API accepted the message and returned a message ID.
+    * ``SUCCESS`` – Google's Gmail API accepted the message and returned a
+      message ID. Note: API acceptance confirms handoff to Gmail's outbound
+      queue, not guaranteed placement in the recipient's primary inbox.
     * ``FAILURE`` – Request did not succeed (invalid credentials, quota limit,
       network connect failure, or bad payload).
     * ``AMBIGUOUS`` – Transport read timed out after sending the ``send``
@@ -66,12 +70,18 @@ class EmailDeliveryResult:
         phase=None,
         exception_type=None,
         status_code=None,
+        message_id=None,
     ):
         self.status = status
         self.retryable = retryable
         self.phase = phase
         self.exception_type = exception_type
         self.status_code = status_code
+        self.message_id = message_id
+
+    @property
+    def accepted_by_api(self):
+        return self.status == EmailDeliveryResult.SUCCESS
 
     @property
     def is_success(self):
@@ -360,6 +370,10 @@ class GmailEmailService:
         if bcc_list:
             msg['Bcc'] = ', '.join(bcc_list)
         msg['Subject'] = clean_subject
+        msg['Date'] = formatdate(localtime=True)
+        sender_domain = clean_sender.rsplit('@', 1)[1] if '@' in clean_sender else None
+        msg['Message-ID'] = make_msgid(domain=sender_domain)
+        msg['X-Entity-Ref-ID'] = uuid.uuid4().hex
 
         raw_bytes = base64.urlsafe_b64encode(msg.as_bytes())
         return msg, raw_bytes.decode('ascii')
@@ -524,9 +538,11 @@ class GmailEmailService:
             if not isinstance(response, dict) or not response.get('id'):
                 raise RuntimeError('Gmail API returned an unexpected response without message id.')
 
+            msg_id = _sanitize_log_text(str(response.get('id')), max_len=64)
             _logger.info(
-                'Gmail API phase=%s outcome=success status=200 elapsed=%.3fs endpoint=%s recipient=%s',
+                'Gmail API phase=%s outcome=success accepted_by_api=yes status=200 message_id=%s elapsed=%.3fs endpoint=%s recipient=%s',
                 phase,
+                msg_id or 'none',
                 time.monotonic() - start,
                 GMAIL_API_ENDPOINT,
                 GmailEmailService.mask_email(to_email),
@@ -536,6 +552,7 @@ class GmailEmailService:
                     EmailDeliveryResult.SUCCESS,
                     phase=phase,
                     status_code=200,
+                    message_id=msg_id or None,
                 ),
                 False,
                 phase,

@@ -793,3 +793,177 @@ def test_api_send_otp_success_failure_and_ambiguous_gmail_results(gmail_app, cap
         )
     assert r_bad.status_code == 503
     assert r_bad.get_json()['success'] is False
+
+
+def test_registration_and_login_never_send_unintended_test_email(gmail_app, captured_gmail_sends):
+    """Registration sends 0 emails; login and forgot-password send only legitimate deduplicated OTP emails."""
+    client = gmail_app.test_client()
+    reg_page = client.get('/register')
+    assert reg_page.status_code == 200
+    with client.session_transaction() as sess:
+        csrf = sess['_csrf_token']
+
+    new_email = 'brandnewstudent@example.test'
+    r_reg = client.post('/register', data={
+        'csrf_token': csrf,
+        'name': 'Brand New Student',
+        'email': new_email,
+        'password': 'NewUserPass123!',
+        'confirm_password': 'NewUserPass123!',
+    }, follow_redirects=False)
+    assert r_reg.status_code == 302
+    assert len(captured_gmail_sends) == 0
+
+    # Log in with the newly created user -> sends exactly 1 Login OTP email, never any test email
+    r_login = client.post('/login', data={
+        'csrf_token': csrf,
+        'email': new_email,
+        'password': 'NewUserPass123!',
+    })
+    assert r_login.status_code == 200
+    assert len(captured_gmail_sends) == 1
+
+    # Duplicate login submit while OTP is active must not send a duplicate email
+    r_login_dup = client.post('/login', data={
+        'csrf_token': csrf,
+        'email': new_email,
+        'password': 'NewUserPass123!',
+    })
+    assert r_login_dup.status_code == 200
+    assert len(captured_gmail_sends) == 1
+
+    msg = captured_gmail_sends[0]['mime']
+    assert msg['From'] == 'studyhubsupport456@gmail.com'
+    assert msg['To'] == new_email
+    assert msg['Subject'] == 'Your StudyHub Login OTP'
+    assert msg['Date']
+    assert msg['Message-ID']
+    assert msg['X-Entity-Ref-ID']
+    content_types = [part.get_content_type() for part in msg.walk()]
+    assert 'text/plain' in content_types
+    assert 'text/html' in content_types
+
+    # Resend limits (3 allowed, 4th blocked with 429)
+    for expected_remaining in (2, 1, 0):
+        rr = client.post(
+            '/api/send-otp',
+            json={'email': new_email, 'purpose': 'login'},
+            headers={'X-CSRF-Token': csrf},
+        )
+        assert rr.status_code == 200
+        assert rr.get_json()['remaining_resends'] == expected_remaining
+    assert len(captured_gmail_sends) == 4
+
+    r_blocked = client.post(
+        '/api/send-otp',
+        json={'email': new_email, 'purpose': 'login'},
+        headers={'X-CSRF-Token': csrf},
+    )
+    assert r_blocked.status_code == 429
+    assert r_blocked.get_json()['success'] is False
+    assert len(captured_gmail_sends) == 4
+
+    # Password reset sends 1 OTP email (double submit does not duplicate)
+    client.get('/forgot-password')
+    r_fp1 = client.post('/forgot-password', data={
+        'csrf_token': csrf,
+        'email': new_email,
+    }, follow_redirects=False)
+    assert r_fp1.status_code == 302
+    assert len(captured_gmail_sends) == 5
+
+    r_fp2 = client.post('/forgot-password', data={
+        'csrf_token': csrf,
+        'email': new_email,
+    }, follow_redirects=False)
+    assert r_fp2.status_code == 302
+    assert len(captured_gmail_sends) == 5
+    assert captured_gmail_sends[4]['mime']['Subject'] == 'Your StudyHub Password Reset OTP'
+
+    for sent in captured_gmail_sends:
+        raw_mime = sent['mime'].as_string()
+        assert 'StudyHub Gmail API Test' not in raw_mime
+        assert 'Test successful' not in raw_mime
+
+
+def test_api_acceptance_metadata_and_failed_resend_preserves_prior_otp(gmail_app, caplog):
+    """Gmail API 200 sets accepted_by_api & message_id; failed resend preserves previous valid OTP."""
+    import logging
+
+    def _build_ok(service_name, version, http=None, cache_discovery=False):
+        class _Exec:
+            def execute(self, num_retries=0):
+                return {'id': 'msg-accepted-abc'}
+
+        class _Msgs:
+            def send(self, userId='me', body=None):
+                return _Exec()
+
+        class _Users:
+            def messages(self):
+                return _Msgs()
+
+        class _Svc:
+            def users(self):
+                return _Users()
+
+        return _Svc()
+
+    with caplog.at_level(logging.INFO, logger='studyhub.gmail'), \
+         patch('google.oauth2.credentials.Credentials.refresh', lambda self, req: setattr(self, 'token', 'tok')), \
+         patch('utils.gmail_service.build', side_effect=_build_ok):
+        res = GmailEmailService.send_email('student@example.test', 'Login', '<p>Code 123456</p>')
+
+    assert res.is_success
+    assert res.accepted_by_api is True
+    assert res.status_code == 200
+    assert res.message_id == 'msg-accepted-abc'
+    assert 'accepted_by_api=yes' in caplog.text
+    assert 'message_id=msg-accepted-abc' in caplog.text
+
+    # Failed /api/send-otp resend preserves previously stored valid OTP
+    import time as _time
+    client = gmail_app.test_client()
+    client.get('/login')
+    with client.session_transaction() as sess:
+        csrf = sess['_csrf_token']
+        sess['otp_login_student@example.test'] = {
+            'otp': '654321',
+            'timestamp': _time.time() - 10,
+            'attempts': 0,
+            'resend_count': 0,
+            'ip_address': '127.0.0.1',
+            'purpose': 'login',
+        }
+
+    err_500 = _http_error(500, 'backendError')
+    def _build_fail(service_name, version, http=None, cache_discovery=False):
+        class _Exec:
+            def execute(self, num_retries=0):
+                raise err_500
+
+        class _Msgs:
+            def send(self, userId='me', body=None):
+                return _Exec()
+
+        class _Users:
+            def messages(self):
+                return _Msgs()
+
+        class _Svc:
+            def users(self):
+                return _Users()
+
+        return _Svc()
+
+    with patch('google.oauth2.credentials.Credentials.refresh', lambda self, req: setattr(self, 'token', 'tok')), \
+         patch('utils.gmail_service.build', side_effect=_build_fail):
+        r_fail = client.post(
+            '/api/send-otp',
+            json={'email': 'student@example.test', 'purpose': 'login'},
+            headers={'X-CSRF-Token': csrf},
+        )
+    assert r_fail.status_code == 503
+    assert r_fail.get_json()['success'] is False
+    with client.session_transaction() as sess:
+        assert sess['otp_login_student@example.test']['otp'] == '654321'

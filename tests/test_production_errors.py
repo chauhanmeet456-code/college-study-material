@@ -537,3 +537,272 @@ def test_search_suggestions_dom_service_worker_and_studyhub_js_safety(prod_app):
         text=True,
     )
     assert sim.returncode == 0, sim.stderr
+
+
+def test_socketio_render_external_url_and_modal_focus_management(prod_app, monkeypatch):
+    """Verify RENDER_EXTERNAL_URL fallback for 1-arg Engine.IO origin checks and modal focus management."""
+    _, raw_token = _create_active_session(prod_app, user_id=1)
+
+    # Simulate 1-arg cors_allowed_origins(origin) (older python-engineio) with RENDER_EXTERNAL_URL set
+    prod_app.config['RENDER_EXTERNAL_URL'] = 'https://college-study-material.onrender.com'
+    allowed_fn = socketio.server.eio.cors_allowed_origins
+    assert callable(allowed_fn)
+    assert allowed_fn('https://college-study-material.onrender.com') is True
+    assert allowed_fn('https://evil.example') is False
+
+    # Check #sessionRevokedModal aria-hidden focus cleanup handlers in rendered authenticated page
+    client = prod_app.test_client()
+    with client.session_transaction() as sess:
+        sess['user_id'] = 1
+        sess['session_token'] = raw_token
+    html = client.get('/').get_data(as_text=True)
+    assert 'id="sessionRevokedModal"' in html
+    assert 'role="dialog" aria-modal="true"' in html
+    assert 'hide.bs.modal' in html
+    assert 'document.activeElement.blur()' in html
+    assert 'ackBtn.blur()' in html
+
+
+def test_profile_photo_b2_persistent_storage_validation_and_cleanup(prod_app, monkeypatch):
+    """Verify B2 persistent profile photo upload, retrieval, replacement cleanup, deletion, and strict validation."""
+    import io
+    from models.user import User
+
+    class FakeB2Storage:
+        def __init__(self):
+            self.is_configured = True
+            self.objects = {}
+            self.deleted_keys = []
+
+        def upload_fileobj(self, stream, key, content_type=None):
+            data = stream.read()
+            self.objects[key] = {'data': data, 'content_type': content_type}
+            return len(data), 'fake-sha256'
+
+        def object_exists(self, key):
+            return key in self.objects
+
+        def get_presigned_url(self, key, download_name=None, inline=True):
+            return f'https://b2.example.test/{key}?signed=1'
+
+        def delete_object_versions(self, key):
+            self.deleted_keys.append(key)
+            self.objects.pop(key, None)
+
+    fake_storage = FakeB2Storage()
+    monkeypatch.setattr('routes.user.get_storage', lambda: fake_storage)
+    monkeypatch.setattr('routes.main.get_storage', lambda: fake_storage)
+    monkeypatch.setattr('utils.storage.get_storage', lambda: fake_storage)
+
+    anon_client = prod_app.test_client()
+    anon_upload = anon_client.post('/profile/upload-image', follow_redirects=False)
+    assert anon_upload.status_code == 302
+    assert '/login' in anon_upload.headers['Location']
+
+    _, raw_token = _create_active_session(prod_app, user_id=1)
+    client = prod_app.test_client()
+    with client.session_transaction() as sess:
+        sess['user_id'] = 1
+        sess['session_token'] = raw_token
+    profile_page = client.get('/profile')
+    assert profile_page.status_code == 200
+    with client.session_transaction() as sess:
+        csrf = sess['_csrf_token']
+
+    png_bytes = b'\x89PNG\r\n\x1a\n' + b'\x00' * 32
+
+    # 1. Disguised HTML pretending to be PNG must be rejected
+    bad_magic = client.post(
+        '/profile/upload-image',
+        data={
+            'csrf_token': csrf,
+            'profile_image': (io.BytesIO(b'<script>alert(1)</script>'), 'evil.png', 'image/png'),
+        },
+        content_type='multipart/form-data',
+        follow_redirects=True,
+    )
+    assert 'not a valid image' in bad_magic.get_data(as_text=True).lower()
+    assert len(fake_storage.objects) == 0
+
+    # 2. Oversized image must be rejected cleanly
+    monkeypatch.setattr(Config, 'PROFILE_IMAGE_MAX_BYTES', 32)
+    too_big = client.post(
+        '/profile/upload-image',
+        data={
+            'csrf_token': csrf,
+            'profile_image': (io.BytesIO(png_bytes + b'\x00' * 64), 'big.png', 'image/png'),
+        },
+        content_type='multipart/form-data',
+        follow_redirects=True,
+    )
+    assert 'or smaller' in too_big.get_data(as_text=True).lower()
+    assert len(fake_storage.objects) == 0
+    monkeypatch.setattr(Config, 'PROFILE_IMAGE_MAX_BYTES', 5 * 1024 * 1024)
+
+    # 3. Valid PNG uploads to B2 under profiles/1/... and renders across pages
+    r_up1 = client.post(
+        '/profile/upload-image',
+        data={
+            'csrf_token': csrf,
+            'profile_image': (io.BytesIO(png_bytes), 'avatar1.png', 'image/png'),
+        },
+        content_type='multipart/form-data',
+        follow_redirects=False,
+    )
+    assert r_up1.status_code == 302
+    with prod_app.app_context():
+        user_after_1 = User.get_by_id(1)
+    first_stored = user_after_1['profile_image']
+    assert first_stored.startswith('b2://profiles/1/')
+    first_key = first_stored[len('b2://'):]
+    assert first_key in fake_storage.objects
+
+    # Display URL in profile page resolves and redirects to signed B2 URL
+    prof_html = client.get('/profile').get_data(as_text=True)
+    assert first_key in prof_html
+    img_resp = client.get(f'/static/uploads/{first_key}', follow_redirects=False)
+    assert img_resp.status_code == 302
+    assert img_resp.headers['Location'] == f'https://b2.example.test/{first_key}?signed=1'
+
+    # Private study material keys cannot be fetched via /static/uploads/materials/...
+    fake_storage.objects['materials/secret.pdf'] = {'data': b'%PDF', 'content_type': 'application/pdf'}
+    mat_block = client.get('/static/uploads/materials/secret.pdf', follow_redirects=False)
+    assert mat_block.status_code == 404
+
+    # 4. Replacing photo uploads new key and cleans up old B2 object
+    r_up2 = client.post(
+        '/profile/upload-image',
+        data={
+            'csrf_token': csrf,
+            'profile_image': (io.BytesIO(png_bytes), 'avatar2.png', 'image/png'),
+        },
+        content_type='multipart/form-data',
+        follow_redirects=False,
+    )
+    assert r_up2.status_code == 302
+    with prod_app.app_context():
+        user_after_2 = User.get_by_id(1)
+    second_stored = user_after_2['profile_image']
+    assert second_stored != first_stored
+    assert first_key in fake_storage.deleted_keys
+    assert first_key not in fake_storage.objects
+
+    # 5. Deleting photo clears DB column and cleans up B2 object
+    second_key = second_stored[len('b2://'):]
+    r_del = client.post(
+        '/profile/delete-image',
+        data={'csrf_token': csrf},
+        follow_redirects=False,
+    )
+    assert r_del.status_code == 302
+    with prod_app.app_context():
+        user_after_del = User.get_by_id(1)
+    assert user_after_del['profile_image'] is None
+    assert second_key in fake_storage.deleted_keys
+
+    # 6. On Render without B2 configured, upload must not write to ephemeral local disk
+    fake_storage.is_configured = False
+    monkeypatch.setattr(Config, 'IS_RENDER', True)
+    r_render_no_b2 = client.post(
+        '/profile/upload-image',
+        data={
+            'csrf_token': csrf,
+            'profile_image': (io.BytesIO(png_bytes), 'avatar3.png', 'image/png'),
+        },
+        content_type='multipart/form-data',
+        follow_redirects=True,
+    )
+    assert 'cloud storage is temporarily unavailable' in r_render_no_b2.get_data(as_text=True).lower()
+    with prod_app.app_context():
+        assert User.get_by_id(1)['profile_image'] is None
+
+
+def test_whatsapp_og_image_generation_metadata_and_diagnostics(prod_app, monkeypatch, caplog):
+    """Verify OG/Twitter metadata, RENDER_EXTERNAL_URL without IS_RENDER, PUBLIC_BASE_URL priority, and diagnostics."""
+    import logging
+    import struct
+    import utils.seo as seo_mod
+
+    client = prod_app.test_client()
+    seo_mod._logged_seo_states.clear()
+
+    # 1. RENDER_EXTERNAL_URL works even when IS_RENDER is False and PUBLIC_BASE_URL is empty
+    monkeypatch.setitem(prod_app.config, 'PUBLIC_BASE_URL', '')
+    monkeypatch.setitem(prod_app.config, 'IS_RENDER', False)
+    monkeypatch.setitem(prod_app.config, 'RENDER_EXTERNAL_URL', 'https://college-study-material.onrender.com')
+
+    with caplog.at_level(logging.INFO, logger='studyhub.seo'):
+        home = client.get('/')
+    assert home.status_code == 200
+    html = home.get_data(as_text=True)
+    expected_og = 'https://college-study-material.onrender.com/static/images/og-studyhub.png'
+
+    for prop in (
+        'property="og:title"',
+        'property="og:description"',
+        f'<meta property="og:image" content="{expected_og}">',
+        f'<meta property="og:image:secure_url" content="{expected_og}">',
+        '<meta property="og:image:type" content="image/png">',
+        '<meta property="og:image:width" content="1200">',
+        '<meta property="og:image:height" content="630">',
+        'property="og:image:alt"',
+        '<meta property="og:url" content="https://college-study-material.onrender.com/">',
+        '<meta property="og:type" content="website">',
+        '<meta property="og:site_name" content="StudyHub">',
+        '<meta name="twitter:card" content="summary_large_image">',
+        f'<meta name="twitter:image" content="{expected_og}">',
+    ):
+        assert prop in html
+
+    assert 'endpoint=main.index' in caplog.text
+    assert 'public_page=True' in caplog.text
+    assert 'public_origin=https://college-study-material.onrender.com' in caplog.text
+    assert 'og_image_exists=True' in caplog.text
+    assert f'og_image_url={expected_og}' in caplog.text
+
+    # Verify OG image endpoint works without auth and has PNG 1200x630
+    img_resp = client.get('/static/images/og-studyhub.png')
+    assert img_resp.status_code == 200
+    assert img_resp.mimetype == 'image/png'
+    assert img_resp.data[:8] == b'\x89PNG\r\n\x1a\n'
+    w, h = struct.unpack('>II', img_resp.data[16:24])
+    assert (w, h) == (1200, 630)
+    robots_txt = client.get('/robots.txt').get_data(as_text=True)
+    assert 'Disallow: /static/images' not in robots_txt
+
+    # 2. PUBLIC_BASE_URL takes priority over RENDER_EXTERNAL_URL
+    monkeypatch.setitem(prod_app.config, 'PUBLIC_BASE_URL', 'https://custom.studyhub.org')
+    custom_html = client.get('/').get_data(as_text=True)
+    assert '<meta property="og:image" content="https://custom.studyhub.org/static/images/og-studyhub.png">' in custom_html
+    assert '<link rel="canonical" href="https://custom.studyhub.org/">' in custom_html
+
+    # 3. Non-public pages must not emit og:image or canonical URL
+    for priv_path in ('/login', '/register'):
+        priv_html = client.get(priv_path).get_data(as_text=True)
+        assert 'property="og:image"' not in priv_html
+        assert '<link rel="canonical"' not in priv_html
+        assert '<meta name="robots" content="noindex, nofollow">' in priv_html
+
+    # 4. Missing OG image on filesystem logs warning and omits og:image cleanly
+    caplog.clear()
+    with patch('utils.seo.os.path.isfile', return_value=False):
+        with caplog.at_level(logging.WARNING, logger='studyhub.seo'):
+            no_img_html = client.get('/').get_data(as_text=True)
+    assert 'property="og:image"' not in no_img_html
+    assert 'og_image_exists=False' in caplog.text
+
+    # 5. Missing env vars (PUBLIC_BASE_URL='', RENDER_EXTERNAL_URL='', IS_RENDER=False) omits og:image
+    monkeypatch.setitem(prod_app.config, 'PUBLIC_BASE_URL', '')
+    monkeypatch.setitem(prod_app.config, 'RENDER_EXTERNAL_URL', '')
+    monkeypatch.setitem(prod_app.config, 'IS_RENDER', False)
+    no_env_html = client.get('/').get_data(as_text=True)
+    assert 'property="og:image"' not in no_env_html
+
+    # 6. Invalid public origins (localhost, non-https, private IP) never leak in production
+    monkeypatch.setitem(prod_app.config, 'TESTING', False)
+    monkeypatch.setitem(prod_app.config, 'DEBUG', False)
+    for bad_origin in ('https://localhost:5000', 'http://studyhub.example', 'https://10.0.0.1'):
+        monkeypatch.setitem(prod_app.config, 'PUBLIC_BASE_URL', bad_origin)
+        bad_html = client.get('/').get_data(as_text=True)
+        assert 'property="og:image"' not in bad_html
+        assert bad_origin not in bad_html

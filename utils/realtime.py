@@ -66,6 +66,10 @@ def _allowed_origins_for_environ(app, environ):
     if public_base:
         allowed.add(public_base)
 
+    render_external = _normalize_origin(app.config.get('RENDER_EXTERNAL_URL', ''))
+    if render_external:
+        allowed.add(render_external)
+
     configured = app.config.get('SOCKETIO_CORS_ORIGINS', '')
     for item in str(configured or '').split(','):
         normalized = _normalize_origin(item)
@@ -150,8 +154,16 @@ def init_socketio(app):
         if not normalized:
             return False
         if environ is None:
-            public_base = _normalize_origin(app.config.get('PUBLIC_BASE_URL', ''))
-            return bool(public_base and normalized == public_base)
+            fallback = set()
+            for candidate in (
+                app.config.get('PUBLIC_BASE_URL', ''),
+                app.config.get('RENDER_EXTERNAL_URL', ''),
+                *str(app.config.get('SOCKETIO_CORS_ORIGINS', '') or '').split(','),
+            ):
+                norm = _normalize_origin(candidate)
+                if norm:
+                    fallback.add(norm)
+            return normalized in fallback
         return normalized in _allowed_origins_for_environ(app, environ)
 
     init_kwargs = {

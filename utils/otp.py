@@ -162,10 +162,26 @@ class OTPManager:
             'forgot': 'Your StudyHub Password Reset OTP',
             'delete_account': 'Confirm Your Account Deletion - StudyHub'
         }
+        action_map = {
+            'login': 'sign in to your StudyHub account',
+            'register': 'verify your StudyHub registration',
+            'forgot': 'reset your StudyHub password',
+            'delete_account': 'confirm deletion of your StudyHub account',
+        }
 
         subject = subject_map.get(purpose, 'Your StudyHub OTP')
+        action_text = action_map.get(purpose, f'complete your {purpose} verification')
+        expiry_minutes = max(1, Config.OTP_EXPIRY_SECONDS // 60)
 
         if purpose == 'delete_account':
+            text_body = (
+                f'StudyHub - Account Deletion Confirmation\n\n'
+                f'We received a request to permanently delete your StudyHub account.\n'
+                f'Your verification code is: {otp}\n\n'
+                f'This code expires in {expiry_minutes} minute(s). After verification, '
+                f'your account will be permanently deleted and cannot be recovered.\n\n'
+                f'If you did not request account deletion, you can safely ignore this email.'
+            )
             body = f"""
             <html>
                 <body style="margin: 0; padding: 0; background-color: #fef2f2; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;">
@@ -174,31 +190,31 @@ class OTPManager:
                             <td align="center">
                                 <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="max-width: 600px; width: 100%;">
                                     <tr>
-                                        <td style="background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%); padding: 40px 30px; border-radius: 12px 12px 0 0; text-align: center;">
-                                            <h1 style="margin: 0; font-size: 32px; font-weight: 700; color: #ffffff; letter-spacing: -0.5px;">StudyHub</h1>
+                                        <td style="background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%); padding: 32px 30px; border-radius: 12px 12px 0 0; text-align: center;">
+                                            <h1 style="margin: 0; font-size: 28px; font-weight: 700; color: #ffffff; letter-spacing: -0.5px;">StudyHub</h1>
                                             <p style="margin: 8px 0 0; font-size: 14px; color: rgba(255,255,255,0.9);">Account Deletion Confirmation</p>
                                         </td>
                                     </tr>
                                     <tr>
-                                        <td style="background-color: #ffffff; padding: 40px 30px; border-radius: 0 0 12px 12px; box-shadow: 0 4px 20px rgba(220, 38, 38, 0.08);">
-                                            <h2 style="margin: 0 0 8px; font-size: 22px; font-weight: 600; color: #dc2626;">Delete Account Confirmation</h2>
-                                            <p style="margin: 0 0 28px; font-size: 15px; color: #64748b; line-height: 1.6;">
+                                        <td style="background-color: #ffffff; padding: 36px 30px; border-radius: 0 0 12px 12px; box-shadow: 0 4px 20px rgba(220, 38, 38, 0.08);">
+                                            <h2 style="margin: 0 0 8px; font-size: 20px; font-weight: 600; color: #dc2626;">Delete Account Confirmation</h2>
+                                            <p style="margin: 0 0 24px; font-size: 15px; color: #475569; line-height: 1.6;">
                                                 We received a request to permanently delete your StudyHub account. Use the verification code below to confirm this action.
                                             </p>
                                             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                                                 <tr>
-                                                    <td align="center" style="padding: 24px 0;">
-                                                        <div style="display: inline-block; background-color: #fef2f2; border: 2px dashed #dc2626; border-radius: 12px; padding: 24px 40px; min-width: 260px;">
-                                                            <span style="font-size: 36px; font-weight: 700; color: #dc2626; letter-spacing: 8px;">{otp}</span>
+                                                    <td align="center" style="padding: 20px 0;">
+                                                        <div style="display: inline-block; background-color: #fef2f2; border: 2px solid #dc2626; border-radius: 10px; padding: 20px 36px; min-width: 240px;">
+                                                            <span style="font-size: 34px; font-weight: 700; color: #dc2626; letter-spacing: 6px;">{otp}</span>
                                                         </div>
                                                     </td>
                                                 </tr>
                                             </table>
-                                            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top: 28px;">
+                                            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top: 24px;">
                                                 <tr>
                                                     <td style="background-color: #fef3c7; border-left: 4px solid #f59e0b; padding: 14px 18px; border-radius: 6px;">
                                                         <p style="margin: 0; font-size: 14px; color: #92400e; line-height: 1.5;">
-                                                            <strong>Warning:</strong> This code expires in 3 minutes. After verification, your account will be permanently deleted and cannot be recovered.
+                                                            <strong>Warning:</strong> This code expires in {expiry_minutes} minute(s). After verification, your account will be permanently deleted and cannot be recovered.
                                                         </p>
                                                     </td>
                                                 </tr>
@@ -209,7 +225,7 @@ class OTPManager:
                                         </td>
                                     </tr>
                                     <tr>
-                                        <td style="padding: 24px 30px 0; text-align: center;">
+                                        <td style="padding: 20px 30px 0; text-align: center;">
                                             <p style="margin: 0; font-size: 13px; color: #94a3b8;">
                                                 &copy; {Config.APP_NAME} - College Study Material Platform
                                             </p>
@@ -223,6 +239,13 @@ class OTPManager:
             </html>
             """
         else:
+            text_body = (
+                f'StudyHub Verification Code\n\n'
+                f'Use the one-time verification code below to {action_text}:\n\n'
+                f'{otp}\n\n'
+                f'This code expires in {expiry_minutes} minute(s). Do not share it with anyone.\n\n'
+                f'If you did not request this code, you can safely ignore this email.'
+            )
             body = f"""
             <html>
                 <body style="margin: 0; padding: 0; background-color: #f4f6f8; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;">
@@ -231,31 +254,31 @@ class OTPManager:
                             <td align="center">
                                 <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="max-width: 600px; width: 100%;">
                                     <tr>
-                                        <td style="background: linear-gradient(135deg, #2563eb 0%, #7c3aed 100%); padding: 40px 30px; border-radius: 12px 12px 0 0; text-align: center;">
-                                            <h1 style="margin: 0; font-size: 32px; font-weight: 700; color: #ffffff; letter-tracking: -0.5px;">StudyHub</h1>
-                                            <p style="margin: 8px 0 0; font-size: 14px; color: rgba(255,255,255,0.85);">College Study Material Platform</p>
+                                        <td style="background-color: #2563eb; padding: 32px 30px; border-radius: 12px 12px 0 0; text-align: center;">
+                                            <h1 style="margin: 0; font-size: 28px; font-weight: 700; color: #ffffff; letter-spacing: -0.5px;">StudyHub</h1>
+                                            <p style="margin: 8px 0 0; font-size: 14px; color: rgba(255,255,255,0.9);">College Study Material Platform</p>
                                         </td>
                                     </tr>
                                     <tr>
-                                        <td style="background-color: #ffffff; padding: 40px 30px; border-radius: 0 0 12px 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.06);">
-                                            <h2 style="margin: 0 0 8px; font-size: 22px; font-weight: 600; color: #1e293b;">Verification Code</h2>
-                                            <p style="margin: 0 0 28px; font-size: 15px; color: #64748b; line-height: 1.6;">
-                                                Use the verification code below to complete your {purpose}. This code helps us keep your account secure.
+                                        <td style="background-color: #ffffff; padding: 36px 30px; border-radius: 0 0 12px 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.06);">
+                                            <h2 style="margin: 0 0 8px; font-size: 20px; font-weight: 600; color: #1e293b;">Verification Code</h2>
+                                            <p style="margin: 0 0 24px; font-size: 15px; color: #475569; line-height: 1.6;">
+                                                Use the one-time verification code below to {action_text}.
                                             </p>
                                             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                                                 <tr>
-                                                    <td align="center" style="padding: 24px 0;">
-                                                        <div style="display: inline-block; background-color: #f8favc; border: 2px dashed #2563eb; border-radius: 12px; padding: 24px 40px; min-width: 260px;">
-                                                            <span style="font-size: 36px; font-weight: 700; color: #2563eb; letter-spacing: 8px;">{otp}</span>
+                                                    <td align="center" style="padding: 20px 0;">
+                                                        <div style="display: inline-block; background-color: #f8fafc; border: 2px solid #2563eb; border-radius: 10px; padding: 20px 36px; min-width: 240px;">
+                                                            <span style="font-size: 34px; font-weight: 700; color: #1d4ed8; letter-spacing: 6px;">{otp}</span>
                                                         </div>
                                                     </td>
                                                 </tr>
                                             </table>
-                                            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top: 28px;">
+                                            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top: 24px;">
                                                 <tr>
                                                     <td style="background-color: #fef3c7; border-left: 4px solid #f59e0b; padding: 14px 18px; border-radius: 6px;">
                                                         <p style="margin: 0; font-size: 14px; color: #92400e; line-height: 1.5;">
-                                                            <strong>Expires in 5 minutes.</strong> Please enter this code before it expires.
+                                                            <strong>Expires in {expiry_minutes} minute(s).</strong> Please enter this code before it expires and do not share it with anyone.
                                                         </p>
                                                     </td>
                                                 </tr>
@@ -266,7 +289,7 @@ class OTPManager:
                                         </td>
                                     </tr>
                                     <tr>
-                                        <td style="padding: 24px 30px 0; text-align: center;">
+                                        <td style="padding: 20px 30px 0; text-align: center;">
                                             <p style="margin: 0; font-size: 13px; color: #94a3b8;">
                                                 &copy; {Config.APP_NAME} - College Study Material Platform
                                             </p>
@@ -280,7 +303,7 @@ class OTPManager:
             </html>
             """
 
-        return OTPManager.send_email(to_email, subject, body)
+        return OTPManager.send_email(to_email, subject, body, text_body=text_body)
 
     @staticmethod
     def send_notification_email(to_email, subject, body):

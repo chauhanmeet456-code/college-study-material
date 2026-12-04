@@ -31,7 +31,7 @@ from datetime import timedelta
 from config import Config
 from urllib.parse import urlparse
 from utils.database import close_cursor, get_connection, get_cursor
-from utils.storage import B2_PATH_PREFIX, B2StorageError, b2_key, get_storage
+from utils.storage import B2_PATH_PREFIX, B2StorageError, b2_key, cleanup_profile_image, get_storage
 
 
 admin_bp = Blueprint('admin', __name__, url_prefix='/admin')
@@ -679,6 +679,8 @@ def delete_user(user_id):
                     conn=conn,
                 )
         if deleted:
+            if user.get('profile_image'):
+                cleanup_profile_image(user.get('profile_image'))
             flash('User permanently deleted from database.', 'success')
     else:
         with immediate_transaction() as conn:
@@ -695,6 +697,8 @@ def delete_user(user_id):
                     conn=conn,
                 )
         if deleted:
+            if user.get('profile_image'):
+                cleanup_profile_image(user.get('profile_image'))
             flash('User deletion processed successfully!', 'success')
     return redirect(next_url)
 

@@ -278,6 +278,10 @@ def send_otp():
             'message': "We couldn't send the verification code. Please try again later.",
         }, 503
 
+    otp_key = f'otp_{purpose}_{email}'
+    existing_otp_state = session.get(otp_key)
+    previous_otp_state = dict(existing_otp_state) if isinstance(existing_otp_state, dict) else None
+
     otp = OTPManager.generate_otp()
     OTPManager.store_otp(email, otp, purpose, ip_address=_client_ip())
 
@@ -299,6 +303,7 @@ def send_otp():
         'api_send_otp_delivery',
         purpose=purpose,
         delivery_result=outcome,
+        accepted_by_api='yes' if is_success else 'no',
         phase=phase,
         status=status_code if status_code is not None else 'none',
         exception=exception_type,
@@ -326,6 +331,10 @@ def send_otp():
             ),
             'remaining_resends': remaining,
         }, 202
+    if previous_otp_state is not None:
+        session[otp_key] = previous_otp_state
+    else:
+        session.pop(otp_key, None)
     return {
         'success': False,
         'message': "We couldn't send the verification code. Please try again later.",
@@ -765,7 +774,11 @@ def forgot_password():
         # The same response either way, so the page cannot be used to
         # enumerate registered addresses.
         if user:
-            if OTPManager.is_configured():
+            if OTPManager.is_otp_valid(email, 'forgot'):
+                session['forgot_email'] = email
+                session.permanent = True
+                flash('If that email is registered, an OTP has been sent.', 'info')
+            elif OTPManager.is_configured():
                 session['forgot_email'] = email
                 session.permanent = True
                 otp = OTPManager.generate_otp()
@@ -784,6 +797,7 @@ def forgot_password():
                         'info',
                     )
                 else:
+                    session.pop(f'otp_forgot_{email}', None)
                     flash("We couldn't send the verification code. Please try again later.", 'danger')
             else:
                 flash("We couldn't send the verification code. Please try again later.", 'danger')

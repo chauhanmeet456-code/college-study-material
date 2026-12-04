@@ -281,10 +281,15 @@ class Config:
         os.getenv('DB_STATEMENT_TIMEOUT_MS', '15000'), 15000
     )
     DB_POOL_MAX_PER_THREAD = _positive_int(os.getenv('DB_POOL_MAX_PER_THREAD', '2'), 2)
+    PROFILE_IMAGE_MAX_BYTES = _positive_int(
+        os.getenv('PROFILE_IMAGE_MAX_BYTES', str(5 * 1024 * 1024)),
+        5 * 1024 * 1024,
+    )
     SOCKETIO_MESSAGE_QUEUE = os.getenv(
         'SOCKETIO_MESSAGE_QUEUE', os.getenv('REDIS_URL', '')
     ).strip()
     SOCKETIO_CORS_ORIGINS = os.getenv('SOCKETIO_CORS_ORIGINS', '').strip()
+    RENDER_EXTERNAL_URL = os.getenv('RENDER_EXTERNAL_URL', '').strip().rstrip('/')
 
     # Configurable upload storage directory (supports Render Persistent Disk, e.g. /var/data/uploads)
     UPLOAD_FOLDER = os.getenv(

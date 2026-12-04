@@ -333,3 +333,44 @@ def get_storage():
             if _storage_instance is None:
                 _storage_instance = B2Storage()
     return _storage_instance
+
+
+def cleanup_profile_image(profile_image):
+    """Best-effort removal of a superseded or deleted user profile image."""
+    if not profile_image or not isinstance(profile_image, str):
+        return
+    cleaned = profile_image.strip()
+    if not cleaned or cleaned == 'default.png':
+        return
+
+    if is_b2_path(cleaned):
+        try:
+            key = b2_key(cleaned)
+            storage = get_storage()
+            if storage.is_configured and key:
+                storage.delete_object_versions(key)
+        except Exception:
+            logger.warning('Could not delete old Backblaze profile photo.')
+        return
+
+    rel = cleaned.lstrip('/').replace('\\', '/')
+    parts = [part for part in rel.split('/') if part]
+    if not parts or parts[0].lower() != 'profiles' or any(part in ('.', '..') for part in parts):
+        return
+
+    candidate_roots = []
+    if Config.UPLOAD_FOLDER:
+        candidate_roots.append(os.path.realpath(Config.UPLOAD_FOLDER))
+    static_uploads = os.path.realpath(
+        os.path.join(os.path.dirname(os.path.dirname(__file__)), 'static', 'uploads')
+    )
+    if static_uploads not in candidate_roots:
+        candidate_roots.append(static_uploads)
+
+    for root in candidate_roots:
+        target = os.path.realpath(os.path.join(root, *parts))
+        try:
+            if os.path.commonpath((root, target)) == root and os.path.isfile(target):
+                os.remove(target)
+        except OSError:
+            logger.warning('Could not remove old local profile photo.')

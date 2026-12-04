@@ -14,8 +14,9 @@
     <div class="card shadow-sm h-100">
       <div class="card-body p-4 text-center">
         <div class="mb-3">
-          {% if user.profile_image and user.profile_image != 'default.png' %}
-          <img src="{{ url_for('static', filename='uploads/' + user.profile_image) }}" class="rounded-circle border" style="width: 100px; height: 100px; object-fit: cover; border: 2px solid var(--border-color);" alt="Profile" />
+          {% set user_avatar_url = profile_image_url(user.profile_image) %}
+          {% if user_avatar_url %}
+          <img src="{{ user_avatar_url }}" class="rounded-circle border" style="width: 100px; height: 100px; object-fit: cover; border: 2px solid var(--border-color);" alt="Profile" />
           {% else %}
           <div class="rounded-circle mx-auto d-flex align-items-center justify-content-center font-serif fw-bold" style="width: 100px; height: 100px; background-color: rgba(30, 58, 138, 0.08); color: var(--primary); font-size: 2.25rem; border: 2px solid var(--border-color);">
             {{ user.name[0]|upper }}

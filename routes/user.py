@@ -26,11 +26,19 @@ from utils.helpers import (
     allowed_image_file,
     generate_safe_filename,
     positive_query_int,
+    validate_image_upload,
 )
 from utils.otp import OTPManager
 from utils.security import csrf_protect
+from utils.storage import (
+    B2_PATH_PREFIX,
+    B2StorageError,
+    cleanup_profile_image,
+    get_storage,
+)
 from models.notification import Notification
 import os
+import uuid
 
 user_bp = Blueprint('user', __name__)
 
@@ -135,18 +143,69 @@ def upload_profile_image():
         flash('No file selected.', 'danger')
         return redirect(url_for('user.profile'))
     file = request.files['profile_image']
-    if file.filename == '':
+    if not file or file.filename == '':
         flash('No file selected.', 'danger')
         return redirect(url_for('user.profile'))
-    if file and allowed_image_file(file.filename):
-        filename = generate_safe_filename(file.filename)
-        upload_dir = os.path.join(Config.UPLOAD_FOLDER, 'profiles')
-        os.makedirs(upload_dir, exist_ok=True)
-        file.save(os.path.join(upload_dir, filename))
-        User.update(session['user_id'], profile_image=f"profiles/{filename}")
-        flash('Profile image updated!', 'success')
+
+    try:
+        safe_filename, content_type, _ = validate_image_upload(
+            file, max_bytes=Config.PROFILE_IMAGE_MAX_BYTES
+        )
+    except ValueError as exc:
+        flash(str(exc), 'danger')
+        return redirect(url_for('user.profile'))
+
+    user_id = session['user_id']
+    user = User.get_by_id(user_id)
+    if not user:
+        flash('User account not found.', 'danger')
+        return redirect(url_for('auth.login'))
+    old_profile_image = user.get('profile_image')
+
+    object_key = f"profiles/{user_id}/{uuid.uuid4().hex}_{safe_filename}"
+    storage = get_storage()
+    if storage.is_configured:
+        try:
+            storage.upload_fileobj(file.stream, object_key, content_type=content_type)
+        except B2StorageError:
+            current_app.logger.exception('Failed to upload profile image to Backblaze B2.')
+            flash('Could not store profile photo right now. Please try again.', 'danger')
+            return redirect(url_for('user.profile'))
+        stored_value = f"{B2_PATH_PREFIX}{object_key}"
+    elif Config.IS_RENDER:
+        current_app.logger.error(
+            'Profile photo upload rejected on Render because Backblaze B2 is not configured.'
+        )
+        flash('Profile photo cloud storage is temporarily unavailable.', 'danger')
+        return redirect(url_for('user.profile'))
     else:
-        flash('Invalid file type. Please upload an image.', 'danger')
+        upload_dir = os.path.join(Config.UPLOAD_FOLDER, 'profiles', str(user_id))
+        os.makedirs(upload_dir, exist_ok=True)
+        local_name = os.path.basename(object_key)
+        file.save(os.path.join(upload_dir, local_name))
+        stored_value = object_key
+
+    User.update(user_id, profile_image=stored_value)
+    if old_profile_image and old_profile_image != stored_value:
+        cleanup_profile_image(old_profile_image)
+    flash('Profile image updated!', 'success')
+    return redirect(url_for('user.profile'))
+
+
+@user_bp.route('/profile/delete-image', methods=['POST'])
+@user_required
+@csrf_protect
+def delete_profile_image():
+    user_id = session['user_id']
+    user = User.get_by_id(user_id)
+    if not user:
+        flash('User account not found.', 'danger')
+        return redirect(url_for('auth.login'))
+    old_profile_image = user.get('profile_image')
+    User.update(user_id, profile_image=None)
+    if old_profile_image:
+        cleanup_profile_image(old_profile_image)
+    flash('Profile image removed.', 'info')
     return redirect(url_for('user.profile'))
 
 @user_bp.route('/profile/delete-account', methods=['POST'])
@@ -237,6 +296,8 @@ def confirm_delete_account():
                         notification_result = result
                 if deleted:
                     session.clear()
+                    if user.get('profile_image'):
+                        cleanup_profile_image(user.get('profile_image'))
                 if not deleted:
                     flash(
                         'Your account could not be deleted. Please contact support.',

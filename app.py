@@ -53,6 +53,7 @@ from utils.cookie_consent import get_cookie_preferences
 from utils.realtime import init_socketio
 from utils.google_oauth import google_oauth_enabled, init_google_oauth
 from utils.seo import build_seo_context, clean_meta_description
+from utils.storage import b2_key, is_b2_path
 
 # Endpoints that must not trigger a session validity check, because running it
 # would be circular (login, logout, OTP exchange, admin auth) or pointless
@@ -153,6 +154,7 @@ def create_app():
             "seo": build_seo_context(),
             "google_oauth_enabled": google_oauth_enabled(),
             "static_asset_url": _static_asset_url,
+            "profile_image_url": _profile_image_url,
         }
 
     @app.context_processor
@@ -573,6 +575,36 @@ def create_app():
     return app
 
 
+class _StripDefaultPortMiddleware:
+    """Strip redundant :443 (https) and :80 (http) ports added by ProxyFix."""
+
+    def __init__(self, wsgi_app):
+        self._app = wsgi_app
+
+    @staticmethod
+    def _strip_default_port(host, scheme):
+        if not host or not scheme:
+            return host
+        scheme = str(scheme).lower()
+        if scheme == 'https' and host.endswith(':443'):
+            return host[:-4]
+        if scheme == 'http' and host.endswith(':80'):
+            return host[:-3]
+        return host
+
+    def __call__(self, environ, start_response):
+        scheme = environ.get('wsgi.url_scheme', '')
+        host = environ.get('HTTP_HOST')
+        if host:
+            environ['HTTP_HOST'] = self._strip_default_port(host, scheme)
+        fwd_host = environ.get('HTTP_X_FORWARDED_HOST')
+        if fwd_host:
+            environ['HTTP_X_FORWARDED_HOST'] = self._strip_default_port(
+                fwd_host, environ.get('HTTP_X_FORWARDED_PROTO') or scheme
+            )
+        return self._app(environ, start_response)
+
+
 class _ConditionalProxyFix:
     """Apply Werkzeug ProxyFix when running behind Render or trusted proxy headers."""
 
@@ -580,7 +612,7 @@ class _ConditionalProxyFix:
         self._raw_app = wsgi_app
         self._flask_app = flask_app
         self._proxy_app = ProxyFix(
-            wsgi_app,
+            _StripDefaultPortMiddleware(wsgi_app),
             x_for=1,
             x_proto=1,
             x_host=1,
@@ -621,6 +653,22 @@ def _static_asset_url(filename):
     stat = os.stat(asset_path)
     version = _static_asset_version(asset_path, stat.st_mtime_ns, stat.st_size)
     return url_for('static', filename=filename, v=version)
+
+
+def _profile_image_url(profile_image):
+    """Return a display URL for a stored profile image path or None for default."""
+    if not profile_image or not isinstance(profile_image, str):
+        return None
+    cleaned = profile_image.strip()
+    if not cleaned or cleaned == 'default.png':
+        return None
+    if is_b2_path(cleaned):
+        try:
+            key = b2_key(cleaned)
+        except Exception:
+            return None
+        return url_for('main.serve_uploaded_file', filepath=key)
+    return url_for('static', filename='uploads/' + cleaned.lstrip('/'))
 
 
 def _is_admin_endpoint(endpoint):

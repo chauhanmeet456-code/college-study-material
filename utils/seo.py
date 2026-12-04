@@ -1,10 +1,14 @@
 import os
 import html
 import ipaddress
+import logging
 import re
 from urllib.parse import urlsplit
 
 from flask import current_app, request, url_for
+
+_seo_logger = logging.getLogger('studyhub.seo')
+_logged_seo_states = set()
 
 
 PUBLIC_ENDPOINTS = {
@@ -60,12 +64,23 @@ PAGE_DESCRIPTIONS = {
 
 
 def _public_origin():
-    configured = current_app.config.get('PUBLIC_BASE_URL')
-    if not configured and current_app.config.get('IS_RENDER'):
-        configured = (
-            os.getenv('RENDER_EXTERNAL_URL', '').strip()
-            or 'https://college-study-material.onrender.com'
+    configured_public = current_app.config.get('PUBLIC_BASE_URL')
+    if isinstance(configured_public, str) and configured_public.strip():
+        configured = configured_public.strip()
+    elif configured_public not in (None, ''):
+        return ''
+    else:
+        render_url = (
+            current_app.config.get('RENDER_EXTERNAL_URL')
+            or os.getenv('RENDER_EXTERNAL_URL', '')
         )
+        if isinstance(render_url, str) and render_url.strip():
+            configured = render_url.strip()
+        elif current_app.config.get('IS_RENDER'):
+            configured = 'https://college-study-material.onrender.com'
+        else:
+            return ''
+
     if not isinstance(configured, str):
         return ''
     configured = configured.strip()
@@ -173,11 +188,45 @@ def build_seo_context():
         image_filename.replace('/', os.sep),
     )
     origin = _public_origin()
+    image_exists = os.path.isfile(image_file)
     image_url = (
         origin + image_path
-        if origin and is_public and os.path.isfile(image_file)
+        if origin and is_public and image_exists
         else ''
     )
+
+    state_key = (endpoint, is_public, origin, image_exists, image_url)
+    if is_public and (not origin or not image_exists or not image_url):
+        _seo_logger.warning(
+            'SEO metadata incomplete endpoint=%s public_page=%s public_origin=%s og_image_exists=%s og_image_url=%s',
+            endpoint or 'none',
+            is_public,
+            origin or 'none',
+            image_exists,
+            image_url or 'none',
+        )
+    else:
+        if state_key not in _logged_seo_states:
+            if len(_logged_seo_states) >= 128:
+                _logged_seo_states.clear()
+            _logged_seo_states.add(state_key)
+            _seo_logger.info(
+                'SEO metadata diagnostics endpoint=%s public_page=%s public_origin=%s og_image_exists=%s og_image_url=%s',
+                endpoint or 'none',
+                is_public,
+                origin or 'none',
+                image_exists,
+                image_url or 'none',
+            )
+        _seo_logger.debug(
+            'SEO metadata context endpoint=%s public_page=%s public_origin=%s og_image_exists=%s og_image_url=%s',
+            endpoint or 'none',
+            is_public,
+            origin or 'none',
+            image_exists,
+            image_url or 'none',
+        )
+
     return {
         'is_public_page': is_public,
         'is_indexable_page': is_indexable,
@@ -185,6 +234,8 @@ def build_seo_context():
         'og_image_url': image_url,
         'og_image_secure_url': image_url if image_url.startswith('https://') else '',
         'og_image_type': 'image/png',
+        'og_image_width': '1200',
+        'og_image_height': '630',
         'og_image_alt': 'StudyHub - college study materials and course resources',
         'default_meta_description': PAGE_DESCRIPTIONS.get(
             endpoint,
