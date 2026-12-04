@@ -893,8 +893,12 @@
                 credentials: 'same-origin',
                 headers: { 'Accept': 'application/json' },
             })
-            .then(function(r) { return r.json(); })
+            .then(function(r) {
+                if (!r.ok) { return null; }
+                return r.json();
+            })
             .then(function(data) {
+                if (!data) { return; }
                 if (!data.valid && data.reason === 'revoked_by_admin') {
                     if (alreadyShown) { return; }
                     alreadyShown = true;

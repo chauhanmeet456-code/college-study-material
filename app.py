@@ -27,6 +27,7 @@ from flask import (
     url_for,
 )
 from markupsafe import Markup
+import psycopg
 import pymysql
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -501,7 +502,12 @@ def create_app():
             "Required database operation unavailable: %s",
             str(e),
         )
-        if request.path.startswith('/api/') or request.is_json:
+        if (
+            request.path.startswith('/api/')
+            or request.path == '/account/session-status'
+            or request.is_json
+            or request.accept_mimetypes.best == 'application/json'
+        ):
             return {
                 "success": False,
                 "message": "The database is temporarily unavailable. Please try again later.",
@@ -512,13 +518,19 @@ def create_app():
             503,
         )
 
+    @app.errorhandler(psycopg.OperationalError)
     @app.errorhandler(pymysql.err.OperationalError)
-    def mysql_unavailable(e):
+    def database_driver_unavailable(e):
         _app_logger.error(
-            "MySQL operation unavailable (%s)",
+            "Database driver operation unavailable (%s)",
             type(e).__name__,
         )
-        if request.path.startswith('/api/') or request.is_json:
+        if (
+            request.path.startswith('/api/')
+            or request.path == '/account/session-status'
+            or request.is_json
+            or request.accept_mimetypes.best == 'application/json'
+        ):
             return {
                 "success": False,
                 "message": "The database is temporarily unavailable. Please try again later.",

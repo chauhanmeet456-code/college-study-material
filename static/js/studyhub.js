@@ -23,7 +23,9 @@
     var suggestionBox = document.getElementById('heroSearchSuggestions');
     var searchStatus = document.getElementById('heroSearchStatus');
     if (searchInput && suggestionBox && searchStatus) {
-        var searchContainer = searchInput.closest('.hero-search-container');
+        var searchContainer = searchInput.closest('.hero-search-container')
+            || searchInput.closest('.position-relative')
+            || searchInput.parentElement;
         var debounceTimer;
         var loadingTimer;
         var requestController;
@@ -184,8 +186,9 @@
             }
         });
         document.addEventListener('click', function (event) {
-            if (!searchContainer || !searchContainer.contains(event.target)) 
+            if (!searchContainer || !(event.target instanceof Node) || !searchContainer.contains(event.target)) {
                 closeSuggestions();
+            }
         });
     }
 
@@ -621,10 +624,20 @@
         refreshNotifications();
         if (typeof window.io === 'function') {
             try {
-                socket = window.io({ withCredentials: true });
+                socket = window.io({
+                    withCredentials: true,
+                    transports: ['polling', 'websocket'],
+                    upgrade: true,
+                    reconnection: true,
+                    reconnectionAttempts: 5,
+                    reconnectionDelay: 2000,
+                    reconnectionDelayMax: 15000,
+                    timeout: 15000
+                });
                 socket.on('connect', stopPolling);
                 socket.on('disconnect', startPolling);
                 socket.on('connect_error', startPolling);
+                socket.on('reconnect_failed', startPolling);
                 socket.on('notification:new', refreshNotifications);
                 window.setTimeout(function () {
                     if (!socket.connected) startPolling();

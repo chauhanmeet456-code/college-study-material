@@ -1,6 +1,6 @@
 'use strict';
 
-const STATIC_CACHE = 'studyhub-static-v3';
+const STATIC_CACHE = 'studyhub-static-v4';
 const PRECACHE_URLS = [
   '/static/offline.html',
   '/static/css/cookie-consent.css',
@@ -73,6 +73,7 @@ self.addEventListener('fetch', event => {
       const cacheKey = url.origin + url.pathname
         + (version ? '?v=' + encodeURIComponent(version) : '');
       const cached = await cache.match(cacheKey);
+      const isUnversionedScriptOrStyle = !version && /\.(css|js)$/i.test(url.pathname);
       const update = fetch(request).then(response => {
         const cacheControl = response.headers.get('Cache-Control') || '';
         if (
@@ -87,6 +88,9 @@ self.addEventListener('fetch', event => {
         return response;
       }).catch(() => cached);
 
+      if (isUnversionedScriptOrStyle) {
+        return update;
+      }
       return cached || update;
     })());
     return;

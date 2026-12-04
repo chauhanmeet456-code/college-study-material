@@ -1036,7 +1036,7 @@ def test_service_worker_manifest_and_safe_cache_headers(feature_app):
     assert worker.headers['Service-Worker-Allowed'] == '/'
     assert worker.headers['Cache-Control'] == 'no-cache'
     worker_source = worker.get_data(as_text=True)
-    assert "studyhub-static-v3" in worker_source
+    assert "studyhub-static-v4" in worker_source
     assert "'/explore'" in worker_source
     assert "url.searchParams.get('v')" in worker_source
     assert "'/static/offline.html'" in worker_source

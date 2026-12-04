@@ -698,6 +698,17 @@ class PostgreSQLConnectionPool:
             "connect_timeout": Config.DB_CONNECT_TIMEOUT,
             "application_name": "studyhub",
         }
+        if self._database_url is None:
+            connect_kwargs.update({
+                "keepalives": 1,
+                "keepalives_idle": 30,
+                "keepalives_interval": 10,
+                "keepalives_count": 3,
+            })
+            if not parse_qs(parsed.query).get("options"):
+                connect_kwargs["options"] = (
+                    f"-c statement_timeout={Config.DB_STATEMENT_TIMEOUT_MS}"
+                )
 
         # Respect an explicitly configured sslmode. Local PostgreSQL defaults
         # to prefer SSL; managed/remote PostgreSQL requires encrypted transport.

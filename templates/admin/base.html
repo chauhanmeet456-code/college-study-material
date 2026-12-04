@@ -247,8 +247,8 @@
         }, 100);
       });
     </script>
-    <script src="{{ url_for('static', filename='js/pwa.js') }}" defer></script>
-    <script src="{{ url_for('static', filename='js/studyhub.js') }}" defer></script>
+    <script src="{{ static_asset_url('js/pwa.js') }}" defer></script>
+    <script src="{{ static_asset_url('js/studyhub.js') }}" defer></script>
     {% block extra_js %}{% endblock %}
   </body>
 </html>

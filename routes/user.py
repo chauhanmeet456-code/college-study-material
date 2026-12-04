@@ -1,5 +1,6 @@
 from flask import (
     Blueprint,
+    current_app,
     flash,
     redirect,
     render_template,
@@ -17,7 +18,7 @@ from models.session import (
     hash_session_token,
 )
 from models.user import User
-from utils.database import immediate_transaction
+from utils.database import immediate_transaction, is_database_connection_error
 from utils.decorators import user_required
 from utils.auth import get_current_user
 from utils.device import get_request_device_info
@@ -440,13 +441,24 @@ def session_status():
     flash message may never be rendered).
     """
     token = session.get('session_token')
-    if not token:
+    if not token or not isinstance(token, str):
         # Not a logged-in user — nothing to poll.  Returning valid:true keeps
         # the JS idle; returning false would cause an infinite redirect loop
         # for anonymous visitors.
         return jsonify({'valid': True, 'reason': 'no_session'})
 
-    row = UserSession.get_by_token_hash(hash_session_token(token))
+    try:
+        row = UserSession.get_by_token_hash(hash_session_token(token))
+    except Exception as exc:
+        if is_database_connection_error(exc):
+            current_app.logger.warning(
+                'Session status database unavailable (%s)',
+                type(exc).__name__,
+            )
+            return jsonify({'error': 'database_unavailable', 'reason': 'db_unavailable'}), 503
+        current_app.logger.exception('Unexpected error checking session status')
+        return jsonify({'error': 'internal_error', 'reason': 'server_error'}), 500
+
     if not row:
         return jsonify({'valid': False, 'reason': 'missing'})
 

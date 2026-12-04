@@ -277,7 +277,14 @@ class Config:
     USE_POSTGRES = (not USE_SQLITE) and DATABASE_URL is not None and DATABASE_URL.strip() != ''
 
     DB_CONNECT_TIMEOUT = _positive_int(os.getenv('DB_CONNECT_TIMEOUT', '10'), 10)
+    DB_STATEMENT_TIMEOUT_MS = _positive_int(
+        os.getenv('DB_STATEMENT_TIMEOUT_MS', '15000'), 15000
+    )
     DB_POOL_MAX_PER_THREAD = _positive_int(os.getenv('DB_POOL_MAX_PER_THREAD', '2'), 2)
+    SOCKETIO_MESSAGE_QUEUE = os.getenv(
+        'SOCKETIO_MESSAGE_QUEUE', os.getenv('REDIS_URL', '')
+    ).strip()
+    SOCKETIO_CORS_ORIGINS = os.getenv('SOCKETIO_CORS_ORIGINS', '').strip()
 
     # Configurable upload storage directory (supports Render Persistent Disk, e.g. /var/data/uploads)
     UPLOAD_FOLDER = os.getenv(

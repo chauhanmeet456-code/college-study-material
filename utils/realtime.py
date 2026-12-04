@@ -1,4 +1,6 @@
 from datetime import datetime, timedelta
+import logging
+from urllib.parse import urlsplit
 
 from flask import current_app, session
 from flask_socketio import SocketIO, join_room
@@ -6,27 +8,97 @@ from flask_socketio import SocketIO, join_room
 from models.session import UserSession, hash_session_token
 from models.user import User
 
+_realtime_logger = logging.getLogger('studyhub.realtime')
+
 socketio = SocketIO()
+
+
+def _normalize_origin(value):
+    """Normalize an HTTP/HTTPS origin, stripping standard default ports (:80, :443)."""
+    if not value or not isinstance(value, str):
+        return ''
+    text = value.strip()
+    if not text:
+        return ''
+    try:
+        parsed = urlsplit(text)
+    except ValueError:
+        return ''
+    scheme = (parsed.scheme or '').lower()
+    hostname = (parsed.hostname or '').lower()
+    if scheme not in {'http', 'https'} or not hostname:
+        return ''
+    try:
+        port = parsed.port
+    except ValueError:
+        return ''
+    host = f'[{hostname}]' if ':' in hostname else hostname
+    if (scheme == 'https' and port in (None, 443)) or (
+        scheme == 'http' and port in (None, 80)
+    ):
+        return f'{scheme}://{host}'
+    return f'{scheme}://{host}:{port}'
+
+
+def _split_origin_header(scheme, host_header):
+    if not scheme or not host_header:
+        return ''
+    first_scheme = str(scheme).split(',')[0].strip().lower()
+    first_host = str(host_header).split(',')[0].strip()
+    return _normalize_origin(f'{first_scheme}://{first_host}')
+
+
+def _allowed_origins_for_environ(app, environ):
+    allowed = set()
+    scheme = environ.get('wsgi.url_scheme')
+    host = environ.get('HTTP_HOST')
+    origin_from_host = _split_origin_header(scheme, host)
+    if origin_from_host:
+        allowed.add(origin_from_host)
+
+    fwd_proto = environ.get('HTTP_X_FORWARDED_PROTO') or scheme
+    fwd_host = environ.get('HTTP_X_FORWARDED_HOST') or host
+    origin_from_forwarded = _split_origin_header(fwd_proto, fwd_host)
+    if origin_from_forwarded:
+        allowed.add(origin_from_forwarded)
+
+    public_base = _normalize_origin(app.config.get('PUBLIC_BASE_URL', ''))
+    if public_base:
+        allowed.add(public_base)
+
+    configured = app.config.get('SOCKETIO_CORS_ORIGINS', '')
+    for item in str(configured or '').split(','):
+        normalized = _normalize_origin(item)
+        if normalized:
+            allowed.add(normalized)
+    return allowed
 
 
 @socketio.on('connect')
 def authenticate_socket(auth=None):
     user_id = session.get('user_id')
     token = session.get('session_token')
-    if not user_id or not token:
+    if not user_id or not isinstance(token, str) or not token:
         return False
 
-    user = User.get_by_id(user_id)
-    if not user or not user.get('is_active'):
-        return False
+    try:
+        user = User.get_by_id(user_id)
+        if not user or not user.get('is_active'):
+            return False
 
-    session_row = UserSession.get_by_token_hash(hash_session_token(token))
-    if (
-        not session_row
-        or session_row.get('status') != UserSession.STATUS_ACTIVE
-        or session_row.get('user_id') != user_id
-        or _session_expired(session_row)
-    ):
+        session_row = UserSession.get_by_token_hash(hash_session_token(token))
+        if (
+            not session_row
+            or session_row.get('status') != UserSession.STATUS_ACTIVE
+            or session_row.get('user_id') != user_id
+            or _session_expired(session_row)
+        ):
+            return False
+    except Exception as exc:
+        _realtime_logger.warning(
+            'Socket.IO authentication check failed (%s)',
+            type(exc).__name__,
+        )
         return False
 
     join_room('user-notifications:{}'.format(user_id))
@@ -71,5 +143,27 @@ def emit_notification(user_id, payload):
 
 
 def init_socketio(app):
-    socketio.init_app(app, async_mode='threading', manage_session=False)
+    def _is_origin_allowed(origin, environ=None):
+        if not origin:
+            return True
+        normalized = _normalize_origin(origin)
+        if not normalized:
+            return False
+        if environ is None:
+            public_base = _normalize_origin(app.config.get('PUBLIC_BASE_URL', ''))
+            return bool(public_base and normalized == public_base)
+        return normalized in _allowed_origins_for_environ(app, environ)
+
+    init_kwargs = {
+        'async_mode': 'threading',
+        'manage_session': False,
+        'cors_allowed_origins': _is_origin_allowed,
+        'ping_interval': 20,
+        'ping_timeout': 25,
+    }
+    message_queue = str(app.config.get('SOCKETIO_MESSAGE_QUEUE', '') or '').strip()
+    if message_queue:
+        init_kwargs['message_queue'] = message_queue
+
+    socketio.init_app(app, **init_kwargs)
     return socketio
