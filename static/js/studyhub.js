@@ -235,33 +235,40 @@
             column.className = 'col-md-6 col-lg-4';
             var card = document.createElement('div');
             card.className = 'card material-card h-100';
-            var image = document.createElement('div');
-            image.className = 'card-img-top';
-            var icon = document.createElement('i');
-            icon.className = 'fas fa-file-alt';
-            icon.setAttribute('aria-hidden', 'true');
-            image.appendChild(icon);
+            var header = document.createElement('div');
+            header.className = 'card-doc-header';
+            var pill = document.createElement('span');
+            pill.className = 'doc-type-pill';
+            pill.textContent = material.file_type || 'PDF';
+            var metaBadge = document.createElement('span');
+            metaBadge.className = 'doc-meta-badge';
+            var eye = document.createElement('i');
+            eye.className = 'fas fa-eye me-1';
+            eye.setAttribute('aria-hidden', 'true');
+            metaBadge.append(eye, document.createTextNode(
+                String(Number(material.view_count) || 0) + ' views'
+            ));
+            header.append(pill, metaBadge);
 
             var body = document.createElement('div');
-            body.className = 'card-body d-flex flex-column';
+            body.className = 'card-body';
             var title = document.createElement('h5');
             title.className = 'card-title';
             title.textContent = material.title || 'Study material';
             var description = document.createElement('p');
-            description.className = 'card-text small text-muted';
+            description.className = 'card-text';
             var text = String(material.description || '');
-            description.textContent = text.length > 80
-                ? text.slice(0, 80) + '...'
+            description.textContent = text.length > 85
+                ? text.slice(0, 85) + '...'
                 : text;
             var footer = document.createElement('div');
-            footer.className = 'mt-auto d-flex justify-content-between align-items-center';
-            var views = document.createElement('small');
-            views.className = 'text-muted';
-            var eye = document.createElement('i');
-            eye.className = 'fas fa-eye me-1';
-            eye.setAttribute('aria-hidden', 'true');
-            views.append(eye, document.createTextNode(
-                String(Number(material.view_count) || 0) + ' views'
+            footer.className = 'card-footer-meta';
+            var downloads = document.createElement('span');
+            var dlIcon = document.createElement('i');
+            dlIcon.className = 'fas fa-arrow-down-to-bracket me-1';
+            dlIcon.setAttribute('aria-hidden', 'true');
+            downloads.append(dlIcon, document.createTextNode(
+                String(Number(material.download_count) || 0) + ' downloads'
             ));
 
             var viewLink = document.createElement('a');
@@ -270,13 +277,13 @@
             var safeHref = Number.isSafeInteger(materialId) && materialId > 0
                 ? safeLink(href)
                 : '';
-            viewLink.className = 'btn btn-primary btn-sm';
+            viewLink.className = 'btn btn-outline-primary btn-sm';
             viewLink.textContent = 'View';
             if (safeHref) viewLink.href = safeHref;
             else viewLink.removeAttribute('href');
-            footer.append(views, viewLink);
+            footer.append(downloads, viewLink);
             body.append(title, description, footer);
-            card.append(image, body);
+            card.append(header, body);
             column.appendChild(card);
             return column;
         }

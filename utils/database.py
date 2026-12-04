@@ -113,9 +113,9 @@ def _query_label(query):
     )
 
 
-def _record_database_timing(kind, elapsed_ms, label=None):
+def _request_database_metrics():
     if not has_request_context():
-        return
+        return None
     metrics = getattr(g, 'database_metrics', None)
     if metrics is None:
         metrics = {
@@ -131,6 +131,29 @@ def _record_database_timing(kind, elapsed_ms, label=None):
             'slowest_operation': '',
         }
         g.database_metrics = metrics
+    return metrics
+
+
+def _record_pool_metric(name, elapsed_ms=None, success=None):
+    metrics = _request_database_metrics()
+    if metrics is None:
+        return
+    count_key = '{}_count'.format(name)
+    metrics[count_key] = metrics.get(count_key, 0) + 1
+    if elapsed_ms is not None:
+        time_key = '{}_ms'.format(name)
+        metrics[time_key] = metrics.get(time_key, 0.0) + elapsed_ms
+    if success is not None:
+        outcome_key = '{}_{}_count'.format(
+            name, 'success' if success else 'failure'
+        )
+        metrics[outcome_key] = metrics.get(outcome_key, 0) + 1
+
+
+def _record_database_timing(kind, elapsed_ms, label=None):
+    metrics = _request_database_metrics()
+    if metrics is None:
+        return
     if kind == 'acquire':
         metrics['acquire_count'] += 1
         metrics['acquire_ms'] += elapsed_ms
@@ -413,6 +436,50 @@ def is_database_unavailable_error(exc):
     return 'no such table:' in message or 'no such column:' in message
 
 
+class SchemaExtensionAuthorizationError(RuntimeError):
+    """Raised when a schema-writing operation lacks explicit authorization."""
+
+
+def authorize_schema_extensions():
+    if not Config.RUN_SCHEMA_EXTENSIONS:
+        raise SchemaExtensionAuthorizationError(
+            'Schema extensions are disabled. Set RUN_SCHEMA_EXTENSIONS=true '
+            'to explicitly authorize schema changes.'
+        )
+
+    if not Config.USE_POSTGRES:
+        return
+
+    try:
+        host = urlsplit(Config.DATABASE_URL or '').hostname
+    except ValueError:
+        host = None
+    if not host:
+        raise SchemaExtensionAuthorizationError(
+            'Cannot authorize schema extensions because the PostgreSQL host '
+            'is missing or invalid.'
+        )
+    if host.lower() in {'localhost', '127.0.0.1', '::1'}:
+        return
+
+    if not Config.ALLOW_REMOTE_SCHEMA_EXTENSIONS:
+        raise SchemaExtensionAuthorizationError(
+            'Remote PostgreSQL schema extensions are disabled. Set '
+            'ALLOW_REMOTE_SCHEMA_EXTENSIONS=true and approve the exact host '
+            'with APPROVED_REMOTE_DATABASE_HOST.'
+        )
+
+    approved_host = str(
+        Config.APPROVED_REMOTE_DATABASE_HOST or ''
+    ).strip().lower().rstrip('.')
+    selected_host = host.strip().lower().rstrip('.')
+    if not approved_host or approved_host != selected_host:
+        raise SchemaExtensionAuthorizationError(
+            'The selected remote PostgreSQL host does not match the explicitly '
+            'approved APPROVED_REMOTE_DATABASE_HOST.'
+        )
+
+
 class PostgreSQLConnectionPool:
     """A thread-local connection pool for PostgreSQL / NeonDB.
 
@@ -449,22 +516,36 @@ class PostgreSQLConnectionPool:
         ).digest()
 
     def get(self):
-        pool = (
-            self._connections
-            if self._connections is not None
-            else getattr(_tls, "pg_pool", None)
-        )
-        database_key = self._database_key()
-        while pool:
-            conn = pool.pop()
-            if (
-                getattr(conn, "_studyhub_database_key", database_key) == database_key
-                and self._prepare_for_reuse(conn)
-            ):
-                return conn
-            self._discard(conn)
+        started = time.perf_counter()
+        succeeded = False
+        try:
+            pool = (
+                self._connections
+                if self._connections is not None
+                else getattr(_tls, "pg_pool", None)
+            )
+            database_key = self._database_key()
+            while pool:
+                conn = pool.pop()
+                if (
+                    getattr(conn, "_studyhub_database_key", database_key)
+                    == database_key
+                    and self._prepare_for_reuse(conn)
+                ):
+                    _record_pool_metric('connection_reuse')
+                    succeeded = True
+                    return conn
+                self._discard(conn)
 
-        return self._create_connection()
+            conn = self._create_connection()
+            succeeded = True
+            return conn
+        finally:
+            _record_pool_metric(
+                'pool_checkout',
+                (time.perf_counter() - started) * 1000,
+                success=succeeded,
+            )
 
     def put(self, conn):
         if (
@@ -511,18 +592,37 @@ class PostgreSQLConnectionPool:
 
     @classmethod
     def _reset_transaction(cls, conn):
-        if not cls._is_open(conn):
-            return False
+        started = time.perf_counter()
+        succeeded = False
         try:
+            if not cls._is_open(conn):
+                return False
             if not cls._transaction_is_idle(conn):
-                conn.rollback()
-            return cls._is_open(conn) and cls._transaction_is_idle(conn)
+                rollback_started = time.perf_counter()
+                rollback_succeeded = False
+                try:
+                    conn.rollback()
+                    rollback_succeeded = True
+                finally:
+                    _record_pool_metric(
+                        'connection_rollback',
+                        (time.perf_counter() - rollback_started) * 1000,
+                        success=rollback_succeeded,
+                    )
+            succeeded = cls._is_open(conn) and cls._transaction_is_idle(conn)
+            return succeeded
         except Exception as exc:
             _transaction_logger.warning(
                 "PostgreSQL connection reset failed (%s)",
                 type(exc).__name__,
             )
             return False
+        finally:
+            _record_pool_metric(
+                'connection_reset',
+                (time.perf_counter() - started) * 1000,
+                success=succeeded,
+            )
 
     @classmethod
     def _prepare_for_reuse(cls, conn):
@@ -536,17 +636,14 @@ class PostgreSQLConnectionPool:
             conn._studyhub_last_used = time.time()
             return True
         cursor = None
+        started = time.perf_counter()
+        health_check_succeeded = False
         try:
             cursor = conn.execute("SELECT 1")
             return_value = cursor.fetchone()
-            if return_value is None:
-                return False
             cursor.close()
             cursor = None
-            if cls._reset_transaction(conn):
-                conn._studyhub_last_used = time.time()
-                return True
-            return False
+            health_check_succeeded = return_value is not None
         except Exception as exc:
             _transaction_logger.info(
                 "Discarding unusable PostgreSQL connection (%s)",
@@ -559,6 +656,15 @@ class PostgreSQLConnectionPool:
                     cursor.close()
                 except Exception:
                     pass
+            _record_pool_metric(
+                'health_check',
+                (time.perf_counter() - started) * 1000,
+                success=health_check_succeeded,
+            )
+        if not health_check_succeeded or not cls._reset_transaction(conn):
+            return False
+        conn._studyhub_last_used = time.time()
+        return True
 
     @staticmethod
     def _discard(conn):
@@ -606,13 +712,15 @@ class PostgreSQLConnectionPool:
         max_attempts = 3
         last_exc = None
         for attempt in range(1, max_attempts + 1):
+            connect_started = time.perf_counter()
             try:
                 conn = psycopg.connect(db_url, **connect_kwargs)
-                conn.autocommit = False
-                conn._studyhub_last_used = time.time()
-                conn._studyhub_database_key = self._database_key()
-                return conn
             except psycopg.OperationalError as exc:
+                _record_pool_metric(
+                    'connection_create',
+                    (time.perf_counter() - connect_started) * 1000,
+                    success=False,
+                )
                 last_exc = exc
                 err_str = str(exc).lower()
                 # DNS failures and expired connect timeouts won't improve with an
@@ -623,6 +731,23 @@ class PostgreSQLConnectionPool:
                     break
                 if attempt < max_attempts:
                     time.sleep(0.5 * attempt)
+            except Exception:
+                _record_pool_metric(
+                    'connection_create',
+                    (time.perf_counter() - connect_started) * 1000,
+                    success=False,
+                )
+                raise
+            else:
+                _record_pool_metric(
+                    'connection_create',
+                    (time.perf_counter() - connect_started) * 1000,
+                    success=True,
+                )
+                conn.autocommit = False
+                conn._studyhub_last_used = time.time()
+                conn._studyhub_database_key = self._database_key()
+                return conn
 
         safe_error = _safe_database_error_text(last_exc)
         _transaction_logger.error(
@@ -958,6 +1083,13 @@ def ensure_schema_extensions():
     unexpected programming and DDL errors propagate to the caller.
     """
     from utils import notifications as _notif  # local import to avoid cycles
+
+    if not Config.RUN_SCHEMA_EXTENSIONS:
+        _transaction_logger.info(
+            "Skipping startup schema extensions; RUN_SCHEMA_EXTENSIONS is not true."
+        )
+        return False
+    authorize_schema_extensions()
 
     errors = []
 

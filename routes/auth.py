@@ -81,12 +81,14 @@ def _now():
 
 
 def _client_ip():
-    """Client IP, preferring the socket peer over forwarded headers.
+    """Client IP, preferring ProxyFix or socket peer over raw forwarded headers.
 
     X-Forwarded-For is only honoured when the deployment explicitly enables
     it, because a client can otherwise forge the header to evade rate limiting.
     """
-    if Config.TRUST_PROXY_HEADERS:
+    if 'werkzeug.proxy_fix.orig' in request.environ:
+        return request.remote_addr
+    if current_app.config.get('TRUST_PROXY_HEADERS') or Config.TRUST_PROXY_HEADERS:
         forwarded = request.headers.get('X-Forwarded-For', '')
         if forwarded:
             return forwarded.split(',')[0].strip()

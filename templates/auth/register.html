@@ -14,283 +14,12 @@
     {% set social_description = "Create a StudyHub account to access notes, books, and course resources." %}
     {% include "partials/social_metadata.html" %}
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicons/favicon-auth.svg') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/auth-oauth.css') }}">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/studyhub-auth.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/auth-oauth.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/cookie-consent.css') }}">
     {% block extra_css %}{% endblock %}
-    <style>
-        :root {
-            --primary: #2563eb;
-            --primary-dark: #1d4ed8;
-            --primary-light: #dbeafe;
-            --bg-body: #f8fafc;
-            --bg-card: #ffffff;
-            --bg-navbar: #ffffff;
-            --text-primary: #1e293b;
-            --text-secondary: #64748b;
-            --text-muted: #94a3b8;
-            --border-color: #e2e8f0;
-            --shadow: 0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -2px rgba(0,0,0,0.06);
-            --shadow-md: 0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -4px rgba(0,0,0,0.1);
-            --radius: 0.5rem;
-            --radius-lg: 0.75rem;
-        }
-        body.dark-mode {
-            --bg-body: #0f172a;
-            --bg-card: #1e293b;
-            --bg-navbar: #1e293b;
-            --text-primary: #f1f5f9;
-            --text-secondary: #cbd5e1;
-            --text-muted: #64748b;
-            --border-color: #334155;
-            --shadow: 0 4px 6px -1px rgba(0,0,0,0.3), 0 2px 4px -2px rgba(0,0,0,0.2);
-            --shadow-md: 0 10px 15px -3px rgba(0,0,0,0.3), 0 4px 6px -4px rgba(0,0,0,0.2);
-            --primary-light: #1e3a5f;
-        }
-        * { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
-        body {
-            background-color: var(--bg-body);
-            color: var(--text-primary);
-            min-height: 100vh;
-            display: flex;
-            flex-direction: column;
-            transition: background-color 0.3s ease, color 0.3s ease;
-        }
-        .auth-navbar {
-            background-color: var(--bg-navbar);
-            border-bottom: 1px solid var(--border-color);
-            box-shadow: var(--shadow);
-            transition: all 0.3s ease;
-            padding: 0.75rem 0;
-        }
-        .auth-navbar .navbar-brand {
-            font-weight: 700;
-            color: var(--primary) !important;
-            font-size: 1.25rem;
-        }
-        .auth-navbar .navbar-brand i { margin-right: 6px; }
-        .auth-container {
-            flex: 1;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 2rem 1rem;
-        }
-        .auth-card {
-            background-color: var(--bg-card);
-            border: 1px solid var(--border-color);
-            border-radius: var(--radius-lg);
-            box-shadow: var(--shadow-md);
-            width: 100%;
-            max-width: 480px;
-            padding: 2.5rem;
-            transition: all 0.3s ease;
-        }
-        .auth-card .auth-header {
-            text-align: center;
-            margin-bottom: 2rem;
-        }
-        .auth-card .auth-header h2 {
-            font-weight: 700;
-            color: var(--text-primary);
-            margin-bottom: 0.5rem;
-        }
-        .auth-card .auth-header p {
-            color: var(--text-secondary);
-            margin-bottom: 0;
-            font-size: 0.9rem;
-        }
-        .form-control, .form-select {
-            background-color: var(--bg-card);
-            border-color: var(--border-color);
-            color: var(--text-primary);
-            padding: 0.75rem 1rem;
-            border-radius: var(--radius);
-            font-size: 0.95rem;
-            transition: all 0.2s ease;
-        }
-        .form-control:focus, .form-select:focus {
-            background-color: var(--bg-card);
-            border-color: var(--primary);
-            color: var(--text-primary);
-            box-shadow: 0 0 0 3px rgba(37,99,235,0.15);
-        }
-        .form-control::placeholder { color: var(--text-muted); }
-        .input-group-text {
-            background-color: var(--bg-card);
-            border-color: var(--border-color);
-            color: var(--text-secondary);
-        }
-        .invalid-feedback-custom {
-            color: #dc2626;
-            font-size: 0.85rem;
-            margin-top: 0.35rem;
-            display: flex;
-            align-items: center;
-            gap: 0.35rem;
-        }
-        body.dark-mode .invalid-feedback-custom { color: #f87171; }
-        .btn-auth {
-            padding: 0.75rem;
-            font-weight: 600;
-            border-radius: var(--radius);
-            font-size: 1rem;
-            width: 100%;
-        }
-        .btn-primary-auth {
-            background-color: var(--primary);
-            border-color: var(--primary);
-            color: #fff;
-        }
-        .btn-primary-auth:hover {
-            background-color: var(--primary-dark);
-            border-color: var(--primary-dark);
-            color: #fff;
-        }
-        .auth-footer {
-            text-align: center;
-            margin-top: 1.5rem;
-            padding-top: 1.5rem;
-            border-top: 1px solid var(--border-color);
-        }
-        .auth-footer p {
-            color: var(--text-secondary);
-            margin-bottom: 0;
-            font-size: 0.9rem;
-        }
-        .auth-footer a {
-            color: var(--primary);
-            text-decoration: none;
-            font-weight: 600;
-        }
-        .auth-footer a:hover { text-decoration: underline; }
-        .dark-mode-toggle {
-            background: none;
-            border: 1px solid var(--border-color);
-            color: var(--text-secondary);
-            width: 38px;
-            height: 38px;
-            border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            cursor: pointer;
-            transition: all 0.2s ease;
-            font-size: 1rem;
-        }
-        .dark-mode-toggle:hover {
-            background-color: var(--primary-light);
-            color: var(--primary);
-            border-color: var(--primary);
-        }
-        footer {
-            background-color: var(--bg-card);
-            border-top: 1px solid var(--border-color);
-            padding: 1.5rem 0;
-            transition: all 0.3s ease;
-        }
-        footer p {
-            color: var(--text-secondary);
-            margin-bottom: 0;
-            font-size: 0.85rem;
-        }
-        footer a { color: var(--text-secondary); text-decoration: none; }
-        footer a:hover { color: var(--primary); }
-        .flash-container {
-            position: fixed;
-            top: 80px;
-            right: 20px;
-            z-index: 1055;
-            max-width: 400px;
-        }
-        .alert {
-            border-radius: var(--radius);
-            border: none;
-            box-shadow: var(--shadow-md);
-            font-weight: 500;
-        }
-        .password-field { position: relative; }
-        .password-toggle {
-            position: absolute;
-            right: 0.75rem;
-            top: 50%;
-            transform: translateY(-50%);
-            background: none;
-            border: none;
-            color: var(--text-muted);
-            cursor: pointer;
-            z-index: 10;
-            font-size: 0.9rem;
-        }
-        .password-toggle:hover { color: var(--text-secondary); }
-        .password-strength {
-            height: 4px;
-            background-color: var(--border-color);
-            border-radius: 2px;
-            margin-top: 0.5rem;
-            overflow: hidden;
-        }
-        .password-strength-bar {
-            height: 100%;
-            width: 0;
-            transition: all 0.3s ease;
-            border-radius: 2px;
-        }
-        .strength-weak { width: 33%; background-color: #dc2626; }
-        .strength-medium { width: 66%; background-color: #d97706; }
-        .strength-strong { width: 100%; background-color: #059669; }
-        @media (max-width: 576px) {
-            .auth-card { padding: 2rem 1.5rem; }
-            .flash-container { top: 70px; right: 10px; left: 10px; max-width: none; }
-        }
-
-        /* Loading overlay */
-        .loading-overlay {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100vw;
-            height: 100vh;
-            background-color: rgba(15, 23, 42, 0.75);
-            display: none;
-            align-items: center;
-            justify-content: center;
-            z-index: 2000;
-            opacity: 0;
-            transition: opacity 0.2s ease;
-        }
-        .loading-overlay.visible {
-            display: flex;
-            opacity: 1;
-        }
-        .loading-content {
-            text-align: center;
-            color: #ffffff;
-        }
-        .spinner-border {
-            width: 3rem;
-            height: 3rem;
-            border: 3px solid rgba(255, 255, 255, 0.3);
-            border-top-color: var(--primary);
-            border-radius: 50%;
-            animation: spin 0.8s linear infinite;
-        }
-        @keyframes spin {
-            to { transform: rotate(360deg); }
-        }
-        .loading-message {
-            margin-top: 1rem;
-            font-size: 1.1rem;
-            font-weight: 500;
-        }
-        .loading-subtext {
-            margin-top: 0.4rem;
-            font-size: 0.85rem;
-            opacity: 0.85;
-        }
-        </style>
-<link rel="stylesheet" href="{{ url_for('static', filename='css/cookie-consent.css') }}">
 </head>
 <body data-preferences-enabled="{{ 'true' if cookie_preferences and cookie_preferences.preferences else 'false' }}"
       data-cookie-consent-url="{{ url_for('main.save_cookie_consent') }}">
@@ -298,14 +27,16 @@
         {% if messages %}
             <div class="flash-container">
                 {% for category, message in messages %}
-                    <div class="alert alert-{{ category }} alert-dismissible fade show" role="alert">
-                        {% if category == 'success' %}<i class="fas fa-check-circle me-2"></i>{% endif %}
-                        {% if category == 'danger' %}<i class="fas fa-exclamation-circle me-2"></i>{% endif %}
-                        {% if category == 'warning' %}<i class="fas fa-exclamation-triangle me-2"></i>{% endif %}
-                        {% if category == 'info' %}<i class="fas fa-info-circle me-2"></i>{% endif %}
-                        {{ message }}
+                    {% if message and message|trim %}
+                    <div class="alert alert-{{ 'danger' if category == 'error' else category }} alert-dismissible fade show" role="alert">
+                        {% if category == 'success' %}<i class="fas fa-check-circle me-2 text-success fs-6 mt-1"></i>{% endif %}
+                        {% if category == 'danger' or category == 'error' %}<i class="fas fa-exclamation-circle me-2 text-danger fs-6 mt-1"></i>{% endif %}
+                        {% if category == 'warning' %}<i class="fas fa-exclamation-triangle me-2 text-warning fs-6 mt-1"></i>{% endif %}
+                        {% if category == 'info' %}<i class="fas fa-info-circle me-2 text-info fs-6 mt-1"></i>{% endif %}
+                        <div class="flex-grow-1">{{ message }}</div>
                         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
                     </div>
+                    {% endif %}
                 {% endfor %}
             </div>
         {% endif %}
@@ -317,7 +48,7 @@
                 <i class="fas fa-graduation-cap"></i> StudyHub
             </a>
             <div class="ms-auto">
-                <button class="dark-mode-toggle" id="darkModeToggle" title="Toggle dark mode">
+                <button class="dark-mode-toggle" id="darkModeToggle" title="Toggle dark mode" aria-label="Toggle dark mode">
                     <i class="fas fa-moon" id="darkModeIcon"></i>
                 </button>
             </div>
@@ -325,13 +56,13 @@
     </nav>
 
     <div class="auth-container">
-        <div class="auth-card">
+        <div class="auth-card auth-card-wide">
             <div class="auth-header">
-                <div class="mb-3">
-                    <i class="fas fa-user-plus fa-3x" style="color: var(--primary);"></i>
+                <div class="auth-icon-badge">
+                    <i class="fas fa-user-plus"></i>
                 </div>
                 <h2>Create Account</h2>
-                <p>Join StudyHub and access premium study materials.</p>
+                <p>Register as a student to curate your subjects, save resources, and download materials.</p>
             </div>
 
             <form method="POST" action="{{ url_for('auth.register') }}" novalidate id="registerForm">
@@ -348,7 +79,7 @@
                     <label for="email" class="form-label">Email Address</label>
                     <div class="input-group">
                         <span class="input-group-text"><i class="fas fa-envelope"></i></span>
-                        <input type="email" class="form-control" id="email" name="email" placeholder="you@example.com" required>
+                        <input type="email" class="form-control" id="email" name="email" placeholder="student@example.com" required>
                     </div>
                 </div>
 
@@ -356,8 +87,8 @@
                     <label for="password" class="form-label">Password</label>
                     <div class="input-group password-field">
                         <span class="input-group-text"><i class="fas fa-lock"></i></span>
-                        <input type="password" class="form-control" id="password" name="password" placeholder="Min. 6 characters" required>
-                        <button type="button" class="password-toggle" onclick="togglePassword('password', this)">
+                        <input type="password" class="form-control" id="password" name="password" placeholder="Minimum 6 characters" required>
+                        <button type="button" class="password-toggle" onclick="togglePassword('password', this)" aria-label="Toggle password visibility">
                             <i class="fas fa-eye"></i>
                         </button>
                     </div>
@@ -371,7 +102,7 @@
                     <div class="input-group password-field">
                         <span class="input-group-text"><i class="fas fa-lock"></i></span>
                         <input type="password" class="form-control" id="confirm_password" name="confirm_password" placeholder="Re-enter your password" required>
-                        <button type="button" class="password-toggle" onclick="togglePassword('confirm_password', this)">
+                        <button type="button" class="password-toggle" onclick="togglePassword('confirm_password', this)" aria-label="Toggle confirm password visibility">
                             <i class="fas fa-eye"></i>
                         </button>
                     </div>
@@ -402,15 +133,15 @@
         </div>
     </div>
 
-    <footer>
+    <footer class="auth-page-footer">
         <div class="container text-center">
-                <p class="mb-0">&copy; {{ now().year }} StudyHub. All rights reserved.</p>
+            <p class="mb-0">&copy; {{ now().year }} StudyHub. All rights reserved.</p>
         </div>
     </footer>
 
     <div class="loading-overlay" id="loadingOverlay" role="status" aria-live="polite" aria-hidden="true">
         <div class="loading-content">
-            <div class="spinner-border" role="status"></div>
+            <div class="loading-spinner" role="status"></div>
             <div class="loading-message" id="loadingMessage">Creating your account...</div>
             <div class="loading-subtext">Please wait while we process your registration.</div>
         </div>
@@ -433,7 +164,6 @@
         document.addEventListener('DOMContentLoaded', function() {
             const loadingOverlay = document.getElementById('loadingOverlay');
 
-            // Hide loading overlay on page load (form re-rendered after submission)
             loadingOverlay.classList.remove('visible');
             loadingOverlay.setAttribute('aria-hidden', 'true');
 

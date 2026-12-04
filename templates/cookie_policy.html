@@ -1,20 +1,56 @@
 {% extends "base.html" %}
-{% block title %}Cookie Policy - StudyHub{% endblock %}
+{% block title %}Cookie Policy - StudyHub Academic Repository{% endblock %}
+
 {% block content %}
-<article class="container py-5" style="max-width: 860px;">
-    <h1 class="h2 fw-bold mb-4">Cookie Policy</h1>
-    <p>Cookies are small text files stored by your browser. StudyHub uses only the storage needed to keep the service secure and, when you consent, remember an optional display preference.</p>
+<article class="container py-5" style="max-width: 880px;" aria-labelledby="cookie-policy-title">
+  <header class="mb-4 pb-3 border-bottom">
+    <div class="d-inline-flex align-items-center gap-2 mb-2">
+      <span class="badge-category"><i class="fas fa-cookie-bite me-1" aria-hidden="true"></i>POLICY</span>
+      <span class="text-muted small font-mono">Storage Disclosure</span>
+    </div>
+    <h1 class="font-serif fw-normal mb-2" id="cookie-policy-title" style="font-size: 2.25rem;">Cookie Policy</h1>
+    <p class="text-secondary mb-0 lead" style="font-size: 1.05rem;">
+      Cookies are compact text files stored by your browser. StudyHub uses only the storage needed to keep the service secure and, when you consent, remember an optional display preference.
+    </p>
+  </header>
 
-    <h2 class="h4 mt-4">Necessary cookies</h2>
-    <p>Necessary cookies support authentication, signed sessions, CSRF protection, and security. The Flask session cookie is signed (not encrypted), marked HttpOnly and SameSite=Lax, and can contain temporary session and verification state, including OTP challenge data. OTPs are treated as invalid after the configured expiry period (five minutes by default). The Secure attribute depends on the deployment setting and should be enabled when serving the site over HTTPS. Do not share or copy your session cookie.</p>
+  <div class="card mb-4 border">
+    <div class="card-body p-4">
+      <h2 class="font-serif fw-normal h4 mb-3">Necessary cookies</h2>
+      <p class="text-secondary" style="line-height: 1.75;">
+        Necessary cookies support scholar authentication, signed user sessions, CSRF protection, and platform telemetry. The Flask session cookie is signed (not encrypted), marked HttpOnly and SameSite=Lax, and maintains transient session and verification states, including OTP challenges. OTP challenges expire automatically after five minutes.
+      </p>
+      <p class="text-secondary mb-0" style="line-height: 1.75;">
+        Never copy or share your session cookies.
+      </p>
+    </div>
+  </div>
 
-    <h2 class="h4 mt-4">Optional preference storage</h2>
-    <p>If you opt in, StudyHub may use browser storage to remember display preferences such as dark mode. This is optional and is not activated before consent. No analytics or advertising scripts were identified in the application templates; this does not describe logs maintained by hosting, email, OAuth, or content-delivery providers.</p>
+  <div class="card mb-4 border">
+    <div class="card-body p-4">
+      <h2 class="font-serif fw-normal h4 mb-3">Optional preferences</h2>
+      <p class="text-secondary mb-0" style="line-height: 1.75;">
+        If you opt in, StudyHub may use browser storage to remember display preferences such as dark mode. This is optional and is not activated before consent. No advertising or tracking cookies are set by StudyHub.
+      </p>
+    </div>
+  </div>
 
-    <h2 class="h4 mt-4">Consent and changing your choice</h2>
-    <p>On your first visit, you can accept all optional preferences, reject them, or choose them individually in Cookie Settings. Your choice is kept in a signed, HttpOnly cookie for up to one year. You can change or withdraw it at any time using <a href="#cookie-settings">Cookie Preferences</a> in the footer.</p>
+  <div class="card mb-4 border">
+    <div class="card-body p-4">
+      <h2 class="font-serif fw-normal h4 mb-3">Consent and changing your choice</h2>
+      <p class="text-secondary mb-0" style="line-height: 1.75;">
+        On your first visit, you can accept all optional preferences, reject them, or choose them individually in Cookie Settings. Your choice is kept in a signed, HttpOnly cookie for up to one year. You can change or withdraw it at any time using <a href="#cookie-settings">Cookie Preferences</a> in the footer.
+      </p>
+    </div>
+  </div>
 
-    <h2 class="h4 mt-4">Browser controls and privacy</h2>
-    <p>You can clear or block cookies through your browser settings. Blocking necessary cookies may prevent login, sessions, and security checks from working. StudyHub aims to follow applicable privacy requirements, including India's Digital Personal Data Protection framework where applicable; this page is an explanation of the site's current storage practices, not legal advice.</p>
+  <div class="card mb-4 border">
+    <div class="card-body p-4">
+      <h2 class="font-serif fw-normal h4 mb-3">Browser controls and privacy</h2>
+      <p class="text-secondary mb-0" style="line-height: 1.75;">
+        You can clear or block cookies through your browser settings. Blocking necessary cookies may prevent login, sessions, and security checks from working.
+      </p>
+    </div>
+  </div>
 </article>
 {% endblock %}

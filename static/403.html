@@ -1,48 +1,118 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>403 - Access Denied</title>
-    <style>
-        body {
-            background: linear-gradient(135deg, #2563eb 0%, #7c3aed 100%);
-            min-height: 100vh;
-            display: grid;
-            place-items: center;
-            margin: 0;
-            font-family: system-ui, -apple-system, sans-serif;
-        }
-        main {
-            background: white;
-            border-radius: 1rem;
-            padding: 3rem;
-            text-align: center;
-            box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1);
-            max-width: 500px;
-            width: 90%;
-            box-sizing: border-box;
-        }
-        .code { color: #2563eb; font-size: 5rem; font-weight: 700; line-height: 1; }
-        h1 { color: #1e293b; font-size: 1.5rem; }
-        p { color: #64748b; margin-bottom: 2rem; }
-        a {
-            display: inline-block;
-            padding: .75rem 2rem;
-            border-radius: .5rem;
-            background: #2563eb;
-            color: white;
-            font-weight: 600;
-            text-decoration: none;
-        }
-    </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>403 - Access Denied - StudyHub</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicons/favicon.svg">
+  <style>
+    :root {
+      --bg-base: #fbfaf7;       
+      --bg-card: #ffffff;
+      --border-color: #e5e2da;
+      --navy-main: #1b365d;
+      --navy-deep: #0f2038;
+      --text-main: #1c1d20;
+      --text-muted: #5e626e;
+      --crimson: #991b1b;
+      --shadow-card: 0 4px 20px -2px rgba(15, 32, 56, 0.08);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg-base: #0f172a;
+        --bg-card: #1e293b;
+        --border-color: #334155;
+        --navy-main: #60a5fa;
+        --navy-deep: #1e3a8a;
+        --text-main: #f8fafc;
+        --text-muted: #94a3b8;
+        --crimson: #ef4444;
+        --shadow-card: 0 4px 20px -2px rgba(0, 0, 0, 0.35);
+      }
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background-color: var(--bg-base);
+      color: var(--text-main);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 1.5rem;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      text-align: center;
+      line-height: 1.6;
+    }
+    main {
+      background-color: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      box-shadow: var(--shadow-card);
+      max-width: 28rem;
+      width: 100%;
+      padding: 3rem 2rem;
+    }
+    .badge-bar {
+      display: inline-flex;
+      align-items: center;
+      background: rgba(153, 27, 27, 0.1);
+      color: var(--crimson);
+      border: 1px solid rgba(153, 27, 27, 0.25);
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 0.25rem 0.65rem;
+      border-radius: 9999px;
+      margin-bottom: 1.25rem;
+    }
+    .code {
+      font-family: "Georgia", "Times New Roman", serif;
+      color: var(--navy-main);
+      font-size: 5rem;
+      font-weight: 700;
+      line-height: 1;
+      margin-bottom: 0.5rem;
+      letter-spacing: -0.02em;
+    }
+    h1 {
+      font-family: "Georgia", "Times New Roman", serif;
+      font-size: 1.65rem;
+      font-weight: 600;
+      color: var(--text-main);
+      margin-bottom: 0.75rem;
+    }
+    p {
+      color: var(--text-muted);
+      font-size: 0.95rem;
+      margin-bottom: 2rem;
+    }
+    a.btn-home {
+      background-color: #1b365d;
+      color: #ffffff;
+      border: none;
+      border-radius: 6px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      padding: 0.75rem 1.75rem;
+      display: inline-block;
+      text-decoration: none;
+      transition: background-color 0.2s ease, transform 0.15s ease;
+      box-shadow: 0 2px 8px rgba(27, 54, 93, 0.2);
+    }
+    a.btn-home:hover {
+      background-color: #0f2038;
+      transform: translateY(-1px);
+    }
+  </style>
 </head>
 <body>
-    <main>
-        <div class="code">403</div>
-        <h1>Access Denied</h1>
-        <p>You do not have permission to access this page.</p>
-        <a href="/">Go Home</a>
-    </main>
+  <main>
+    <div class="badge-bar">Security Enforced</div>
+    <div class="code">403</div>
+    <h1>Access Denied</h1>
+    <p>You do not have administrative or scholar privileges to access this repository resource.</p>
+    <a href="/" class="btn-home">Return to Repository</a>
+  </main>
 </body>
 </html>

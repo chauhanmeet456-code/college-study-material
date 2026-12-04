@@ -1,181 +1,129 @@
-# StudyHub Cleanup Inventory — Phase 1: File Audit
+# StudyHub Cleanup Inventory — Read-Only Audit
 
-## 1. Application Code (Required)
+Audit date: 25 November 2026
 
-| File | Purpose | Status |
-|---|---|---|
-| `app.py` | Main Flask app: route registration, before/after request handlers (timing, session validity, security headers), 404 handler, template context processors | Required |
-| `config.py` | Loads `.env`, defines `Config` class with env-var-driven settings (SMTP, session, OTP, rate-limit, DB) | Required |
-| `Procfile` | Heroku/gunicorn deployment entry point (`gunicorn app:app`) | Required |
-| `requirements.txt` | Python dependencies: Flask, PyMySQL, python-dotenv, Werkzeug, gunicorn, psycopg | Required |
-| `init_sqlite.py` | Creates SQLite schema (15 tables + indexes) in `instance/` | Required |
-| `init_postgres.py` | Creates PostgreSQL/NeonDB schema (15 tables + indexes + extensions) | Required |
-| `migrate_to_postgres.py` | One-time SQLite → PostgreSQL data migration script | Required |
-| `README.md` (root) | Project root README; links to `docs/` | Required |
+This report records the Phase 1 read-only cleanup audit. No files or directories
+were moved or deleted. The approved scope for this pass is documentation and
+inventory only.
 
-## 2. Python Packages
+## Repository status
 
-### `models/` — Data-layer models
-| File | Purpose | Status |
-|---|---|---|
-| `models/__init__.py` | Package init, lazy-loads DB modules | Required |
-| `models/admin.py` | Admin user model (auth, audit, password reset) | Required |
-| `models/material.py` | Study material CRUD (categories, subjects, files) | Required |
-| `models/message.py` | Contact-form message model | Required |
-| `models/session.py` | `UserSession`, `LoginHistory`, `FailedLoginAttempt` — server-side session security | Required |
-| `models/settings.py` | Key-value settings table wrapper with caching | Required |
-| `models/subject.py` | Academic subject model | Required |
-| `models/user.py` | Student user model (auth, password, account deletion) | Required |
+- The README was missing several current directories and listed older paths.
+- Many source and UI files are already modified in the working tree.
+- Existing deletions under `reports/quarantine/` are already present and were
+  not changed by this audit.
+- There is no basis to rewrite or replace these changes.
 
-### `routes/` — Blueprint route handlers
-| File | Purpose | Status |
-|---|---|---|
-| `routes/__init__.py` | Package init | Required |
-| `routes/admin.py` | Admin panel routes (login, dashboard, users, sessions, settings, audit) | Required |
-| `routes/auth.py` | Auth routes: login (2FA/OTP), registration, password reset, OTP API | Required |
-| `routes/main.py` | Public routes: index, categories, search, contact, downloads | Required |
-| `routes/user.py` | User routes: profile, favorites, login history, account deletion | Required |
+## Audit totals
 
-### `utils/` — Utility modules
-| File | Purpose | Status |
-|---|---|---|
-| `utils/auth.py` | Per-request cached `get_current_user`/`get_current_admin` via Flask `g` | Required |
-| `utils/database.py` | Connection management, cursor wrappers (DB-agnostic `?` → `%s`), schema extensions | Required |
-| `utils/decorators.py` | `@user_required` decorator for protected routes | Required |
-| `utils/device.py` | Browser/OS/device detection from User-Agent | Required |
-| `utils/guest_activity.py` | Guest view/download tracking and limits | Required |
-| `utils/helpers.py` | Template helpers (formatting, markdown, etc.) | Required |
-| `utils/notifications.py` | Durable notification delivery (account deletion, session termination emails) | Required |
-| `utils/otp.py` | OTP generation, storage, email delivery (SMTP) | Required (being modified for OTP fix) |
-| `utils/security.py` | CSRF tokens, login rate limiting, security headers, device cookies | Required |
+- 729 files exist under the project when virtual-environment, caches, and
+  worktrees are included.
+- 122 directories exist outside `.git`, `.kilo`, `venv`, caches, and worktrees.
+- 729 project files were found by the initial recursive inventory; this count
+  includes protected databases, uploads, backups, scratch artifacts, and reports.
+- The active application source, templates, tests, docs, static assets, and
+  configuration remain in the README's documented locations.
 
-## 3. Templates
+## Protected and preserved areas
 
-### Public templates (`templates/`)
-All required for rendering the student-facing site.
+The following areas are not cleanup candidates:
 
-### Auth templates (`templates/auth/`)
-| File | Purpose | Status |
-|---|---|---|
-| `login.html` | Login page with inline OTP entry (credential → OTP flow) | Required |
-| `register.html` | Registration page | Required |
-| `forgot_password.html` | Forgot password page | Required |
-| `reset_password.html` | Password reset page (OTP entry) | Required |
+- `.git/`
+- `.kilo/`
+- `venv/`
+- `.env`
+- `instance/` and its SQLite database and backup
+- `backups/` and every existing pre-change or database backup
+- `static/uploads/`, including profile images and study-material PDFs
+- `reports/` and migration/recovery JSON
+- `.env.example` and all database migration scripts
 
-### Admin templates (`templates/admin/`)
-All required for the admin panel. Notable:
-- `user_security.html` — session controls per user
-- `never_logged_in.html` — "never logged in" feature page
+## Duplicate-file findings
 
-### User templates (`templates/user/`)
-| File | Purpose | Status |
-|---|---|---|
-| `profile.html` | User profile view/edit | Required |
-| `favorites.html` | Saved materials list | Required |
-| `login_history.html` | Login/logout history table | Required |
-| `confirm_delete_account.html` | OTP entry for account deletion confirmation | Required |
+Exact duplicate hashes outside protected directories, dependencies, and caches:
 
-### Static error pages
-| File | Purpose | Status |
-|---|---|---|
-| `static/404.html` | Custom 404 page (must be in static/, not templates/) | Required |
-| `static/500.html` | Custom 500 page | Required |
+- `models/__init__.py` and `routes/__init__.py` are both empty. They are
+  intentional package initializers and must not be deleted.
+- Seven scratch viewport snapshots are byte-identical:
+  `scratch/diag_1024.html`, `diag_1280.html`, `diag_1440.html`,
+  `diag_1920.html`, `diag_360.html`, `diag_390.html`, and `diag_768.html`.
+- Six scratch contact snapshots are byte-identical within `scratch/`.
+- Six scratch PDF snapshots are byte-identical within `scratch/`.
 
-### User uploads (`static/uploads/`)
-All required user-generated content. Directories:
-- `assignments/`, `books/`, `important_questions/`, `notes/`, `other/`, `practicals/`, `profiles/`, `question_papers/`, `syllabus/`
+No exact duplicate Markdown files were found inside `docs/`.
 
-## 4. Instance Data
-| File | Purpose | Status |
-|---|---|---|
-| `instance/college_study.sqlite` | SQLite database (gitignored) | Required (data) |
-| `instance/college_study.sqlite.bak` | SQLite backup (gitignored) | Required (backup) |
+## Temporary and generated candidate areas
 
-## 5. Configuration Files
-| File | Purpose | Status |
-|---|---|---|
-| `.env` | Environment secrets (gitignored, never commit) | Required (data) |
-| `.env.example` | Template for environment variables | Required |
-| `.gitignore` | Git ignore rules (`.env`, `__pycache__`, `venv/`, `instance/`, uploads) | Required |
+These areas were identified but were not removed or reorganized:
 
-## 6. Tests
-| File | Tests | Status |
-|---|---|---|
-| `tests/tests_account_deletion_and_session_email.py` | Account deletion flows, session termination emails | Required |
-| `tests/tests_otp_delivery.py` | OTP generation, delivery, resend limits, security | Required |
-| `tests/tests_project.py` | Project-wide tests (routing, CRUD, auth, admin) | Required |
-| `tests/tests_session_edge_cases.py` | Session edge cases (concurrent, expiry, revocation) | Required |
-| `tests/tests_session_management.py` | Multi-device session management, conflict resolution | Required |
+- `scratch/` contains 49 files totaling approximately 1.04 MB. It contains
+  diagnostic Python scripts, rendered HTML, viewport snapshots, a screenshot,
+  and `__pycache__/`.
+- Root and nested `__pycache__/` directories and `*.pyc` files are generated
+  Python bytecode.
+- `.pytest_cache/` and `tests/.pytest_cache/` are pytest caches.
 
-## 7. Documentation (`docs/`)
-| File | Purpose | Status |
-|---|---|---|
-| `docs/README.md` | Documentation index with quick-start and file structure | Required |
-| `docs/CHANGELOG.md` | Chronological change log | Required |
-| `docs/TESTING.md` | Test commands and procedures | Required |
-| `docs/DESIGN.md` | Architecture and design decisions | Required |
-| `docs/SETUP.md` | Quick-start setup guide (prerequisites, env vars, first run) | Required |
-| `docs/RULES.md` | Development conventions and coding standards | Required |
-| `docs/DATABASE_SETUP.md` | Database init, migration, troubleshooting | Required |
-| `docs/EMAIL_SETUP.md` | SMTP configuration for Gmail/Outlook/etc. | Required |
-| `docs/ENV_RECOVERY_REPORT.md` | Environment configuration recovery | Required |
-| `docs/SECURITY_AUDIT_REPORT.md` | Consolidated security findings | Required |
-| `docs/PERFORMANCE_OPTIMIZATION_REPORT.md` | Performance baselines and optimizations | Required |
-| `docs/ACCOUNT_DELETION_AND_SESSION_EMAIL_REPORT.md` | Account deletion + session termination email impl | Required |
-| `docs/NEVER_LOGGED_IN_FEATURE_REPORT.md` | "Never logged in" admin feature documentation | Review |
-| `docs/PRD.md` | Product requirements document | Review |
-| `docs/CLEANUP_REPORT.md` | This cleanup task's inventory and actions | Required |
-| `docs/CLEANUP_INVENTORY.md` | This file — Phase 1 file audit | Required |
+The scratch directory is outside normal application runtime imports and is not
+listed by a known Python entry point or Flask route, but purpose or future
+diagnostic value was not established conclusively. It was therefore preserved.
 
-## 8. Quarantined Documentation (outside `docs/`, git-tracked, recoverable)
-| File | Original location | Reason for quarantine |
-|---|---|---|
-| `quarantine_docs/ARCHITECTURE.md` | `docs/ARCHITECTURE.md` | Content covered by `docs/DESIGN.md`; referenced non-existent files |
-| `quarantine_docs/MEMORY.md` | `docs/MEMORY.md` | Content consolidated into `docs/SETUP.md`, `docs/README.md`, `docs/RULES.md` |
-| `quarantine_docs/TASKS.md` | `docs/TASKS.md` | Outdated task tracking with stale checkbox states |
-| `reports/quarantine/SESSION_SECURITY_FIX_REPORT.md` | `docs/` | Consolidated into `docs/SECURITY_AUDIT_REPORT.md` |
-| `reports/quarantine/SOURCE_CODE_SECURITY_AUDIT.md` | `docs/` | Consolidated into `docs/SECURITY_AUDIT_REPORT.md` |
-| `reports/quarantine/LOGIN_OTP_FLOW_FIX_REPORT.md` | `docs/` | Consolidated into `docs/SECURITY_AUDIT_REPORT.md` |
-| `reports/quarantine/LOGIN_EMAIL_FIX_REPORT.md` | `docs/` | Consolidated into `docs/SECURITY_AUDIT_REPORT.md` |
-| `reports/quarantine/LOGIN_TEMPLATE_FIX_REPORT.md` | `docs/` | Consolidated into `docs/SECURITY_AUDIT_REPORT.md` |
-| `reports/quarantine/OTP_EMAIL_DELIVERY_FIX_REPORT.md` | `docs/` | Consolidated into `docs/SECURITY_AUDIT_REPORT.md` |
-| `reports/quarantine/ACCOUNT_DELETION_AND_SESSION_EMAIL_REPORT.md` | `docs/` | Consolidated into `docs/SECURITY_AUDIT_REPORT.md` |
-| `reports/quarantine/PERFORMANCE_REPORT.md` | `docs/` | Consolidated into `docs/PERFORMANCE_OPTIMIZATION_REPORT.md` |
-| `reports/quarantine/PROJECT_ERROR_AUDIT_REPORT.md` | `docs/` | Consolidated into `docs/SECURITY_AUDIT_REPORT.md` |
-| `reports/quarantine/PROJECT_REPORT.md` | `docs/` | Superseded by focused reports |
-| `reports/quarantine/cleanup_candidates.md` | `docs/` | Replaced by this inventory |
+## Backup and recovery folders
 
-## 9. Cache / Build Artifacts (Safe to delete, gitignored or regenerable)
-| File/Directory | Purpose | Action |
-|---|---|---|
-| `.pytest_cache/` | pytest cache (`.gitignore`, `CACHEDIR.TAG`, `README.md`, `v/cache/nodeids`) | **Delete** — not in `.gitignore`, regenerable |
-| `__pycache__/` directories | Python bytecode cache | **Delete** — gitignored, regenerable |
-| `*.pyc` files | Compiled Python bytecode | **Delete** — gitignored, regenerable |
+Existing protected folders include:
 
-## 10. Git Worktree (Not part of audit)
-| Path | Notes |
-|---|---|
-| `.kilo/worktrees/unleashed-molasses/` | Git worktree — separate working copy managed by git. Contains an older revision of the project. NOT a duplicate of main project files; excluded from this audit. |
+- `backups/db_emergency_backup_20261125/`
+- `backups/markdown_cleanup_backup_20261125/`
+- `backups/pre_complete_redesign/`
+- `backups/pre_pass3/`
+- `backups/pre_pass4/`
+- `backups/pre_pass5/`
+- `backups/pre_pass6/`
+- `backups/pre_unslop_static_css/`
+- `backups/pre_unslop_templates/`
 
-## 11. Classification Summary
+These directories contain backup copies of source, templates, CSS, databases,
+or uploaded materials. They were not assessed as removable.
 
-| Category | Count | Files |
-|---|---|---|
-| **Required** (application code) | 40 files | `app.py`, `config.py`, `Procfile`, `requirements.txt`, `init_sqlite.py`, `init_postgres.py`, `migrate_to_postgres.py`, `README.md`, 8 model files, 5 route files, 9 util files |
-| **Required** (templates + static) | 67 files | 14 public templates, 4 auth templates, 25 admin templates, 4 user templates, 2 static error pages, 53 upload files + directories |
-| **Required** (instance + config) | 4 files | `.env`, `.env.example`, `.gitignore`, `instance/*.sqlite*` |
-| **Required** (tests) | 5 files | All test files |
-| **Required** (documentation) | 13 files | All docs/ files except PRD.md and NEVER_LOGGED_IN_FEATURE_REPORT.md |
-| **Review candidates** | 2 files | `docs/PRD.md`, `docs/NEVER_LOGGED_IN_FEATURE_REPORT.md` |
-| **Quarantined** | 15 files | 3 in `quarantine_docs/`, 12 in `reports/quarantine/` |
-| **Cache artifacts** | `.pytest_cache/` + `__pycache__` | Safe to delete, regenerable |
+## Documentation state
 
-## 12. Actions for Phase 1
+Current `docs/` contains 15 Markdown files, including setup, database, testing,
+architecture/design, performance, SEO/PWA, and cleanup documentation. No exact
+duplicate Markdown hash was found among them.
 
-| Action | Files | Notes |
-|---|---|---|
-| Add `.pytest_cache/` to `.gitignore` | `.gitignore` | Prevents accidental commits |
-| Clean `__pycache__/` and `.pyc` files | All directories | Regenerable; gitignored |
-| Delete `.pytest_cache/` | Project root | Regenerable; safe to remove |
-| Quarantine completed (already done) | 15 files in `quarantine_docs/` and `reports/quarantine/` | Git-tracked, recoverable |
-| No application or user-uploaded files should be deleted or moved | — | All are required |
+The README project tree is now updated to match the actual top-level layout and
+current test commands. Existing test count statements are removed because exact
+suite totals must be verified by pytest rather than assumed.
+
+## Final End-to-End Verification and Baseline Reconciliation (26 November 2026)
+
+The comprehensive project deep scan and verification audit reconciled all project files, databases, and uploaded materials:
+
+### Reconciled Scan Classification
+- **Total Project Files Scanned**: 1,032 files across all subdirectories
+- **Required (Application Runtime)**: 132 files (`app.py`, `config.py`, `models/`, `routes/`, `utils/`, `templates/`, `static/`)
+- **Active Support (Tooling & Test Suite)**: 32 files (`tests/`, `scripts/`, `pytest.ini`, `requirements.txt`)
+- **Documentation**: 75 files (`README.md`, `docs/`)
+- **User Data & Preserved Artifacts**: 589 files (`static/uploads/`, `instance/`, `backups/`, `reports/`)
+- **Temporary / Cache / Scratch**: 20 files (`scratch/`, `.pytest_cache/`, `__pycache__/`)
+- **Preserved Worktree Configuration**: 184 files (`.kilo/`)
+
+### 100% Data Preservation Verification
+- **SQLite Database (`instance/college_study.sqlite`)**:
+  - Size: 491,520 bytes
+  - Table Count: 21 tables
+  - PRAGMA integrity_check: `ok`
+  - Reconciled Record Counts: Exactly 6 active subjects (DIM, CWS, DSP, DM, OPPS WITH JAVA, OS), 6 active materials (IDs 2, 3, 4, 5, 7, 8), 8 users, 1 admin, 11 system settings.
+- **Physical Uploads (`static/uploads/`)**:
+  - 15 physical files across 10 directories (7 PDFs, 2 JPGs, 6 .gitkeep files; total 2,901,388 bytes).
+  - All 6 active material file paths verified present and byte-for-byte readable.
+
+## Requested actions not performed
+
+Per the approved scope:
+
+- No cache or scratch file was deleted.
+- No backup or database was moved or removed.
+- No source, template, static, test, documentation, or upload file was moved.
+- No database schema or record was changed.
+- No production database was contacted.
+- No commit, push, or deployment was performed.

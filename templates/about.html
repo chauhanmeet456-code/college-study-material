@@ -1,87 +1,164 @@
 {% extends "base.html" %}
-{% block title %}About Us - StudyHub{% endblock %}
+{% block title %}About - StudyHub Academic Repository{% endblock %}
 {% block favicon %}
 <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicons/favicon-about.svg') }}">
 {% endblock %}
+
 {% block content %}
 <div class="container py-5 fade-in">
-    <div class="text-center mb-5">
-        <div class="category-icon bg-primary bg-opacity-10 text-primary-custom mx-auto mb-3" style="width:80px;height:80px;font-size:2rem;"><i class="fas fa-graduation-cap"></i></div>
-        <h1 class="fw-bold mb-2">About StudyHub</h1>
-        <p class="text-muted" style="max-width:600px;margin:0 auto;">Empowering students with easy access to quality study materials for their academic success.</p>
+  <!-- Hero Section -->
+  <div class="text-center mb-5 pb-2">
+    <div class="d-inline-flex align-items-center gap-2 mb-2">
+      <span class="badge-category"><i class="fas fa-landmark me-1" aria-hidden="true"></i>INSTITUTIONAL ARCHIVE</span>
+      <span class="text-muted small font-mono">Foundational Principles</span>
+    </div>
+    <h1 class="font-serif fw-normal mb-3" style="font-size: 2.5rem; letter-spacing: -0.01em;">About StudyHub</h1>
+    <p class="text-secondary mx-auto lead" style="max-width: 680px; font-size: 1.1rem; line-height: 1.6;">
+      Dedicated to curating and preserving rigorous, syllabus-aligned collegiate engineering resources for academic excellence.
+    </p>
+  </div>
+
+  <!-- Mission Statement Card -->
+  <div class="card mb-5 border">
+    <div class="card-body p-4 p-md-5">
+      <div class="row align-items-center g-4">
+        <div class="col-lg-8">
+          <div class="d-inline-flex align-items-center gap-2 text-primary mb-2">
+            <i class="fas fa-compass" aria-hidden="true"></i>
+            <span class="small fw-semibold text-uppercase font-mono" style="letter-spacing: 0.05em;">Our Purpose</span>
+          </div>
+          <h2 class="font-serif fw-normal mb-3" style="font-size: 1.85rem;">Democratizing Rigorous Higher Education</h2>
+          <p class="text-secondary mb-0" style="line-height: 1.75; font-size: 1.025rem;">
+            StudyHub was founded on a straightforward pedagogical objective: ensure that every aspiring engineer possesses unimpeded access to authoritative lecture notes, faculty assignments, recommended literature, verified practical manuals, and archival question papers. By centralizing faculty-reviewed materials in a streamlined digital repository, we eliminate administrative fragmentation and empower scholars to focus entirely on mastery.
+          </p>
+        </div>
+        <div class="col-lg-4 text-center">
+          <div class="p-4 rounded border bg-body-tertiary">
+            <div class="rounded-circle bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 d-flex align-items-center justify-content-center mx-auto mb-3"
+                 style="width: 72px; height: 72px; font-size: 2rem;">
+              <i class="fas fa-graduation-cap" aria-hidden="true"></i>
+            </div>
+            <div class="font-serif fw-bold h5 mb-1">Academic Integrity</div>
+            <p class="text-secondary small mb-0">Verified semester curricula and authenticated faculty references.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pillars / Differentiators -->
+  <div class="mb-5">
+    <div class="d-flex align-items-center justify-content-between mb-4">
+      <div>
+        <h2 class="font-serif fw-normal mb-1" style="font-size: 1.75rem;">Core Repository Standards</h2>
+        <p class="text-secondary small mb-0">Architectural and editorial commitments governing our archival collections.</p>
+      </div>
     </div>
 
-    <div class="card mb-4">
-        <div class="card-body p-4">
-            <h3 class="fw-bold mb-3"><i class="fas fa-bullseye text-primary me-2"></i>Our Mission</h3>
-            <p class="text-secondary mb-0">StudyHub was created with a simple mission: to make quality education accessible to every student. We believe that access to the right study materials can make a significant difference in a student's academic performance. Our platform brings together notes, assignments, books, practicals, question papers, and more in one centralized location, making it easier for students to find and utilize the resources they need.</p>
+    <div class="row g-4">
+      <div class="col-md-6 col-lg-4">
+        <div class="card h-100 p-2">
+          <div class="card-body">
+            <div class="rounded-circle bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 d-flex align-items-center justify-content-center mb-3"
+                 style="width: 48px; height: 48px; font-size: 1.25rem;">
+              <i class="fas fa-search" aria-hidden="true"></i>
+            </div>
+            <h3 class="font-serif fw-normal h5 mb-2">Curated Discovery</h3>
+            <p class="text-secondary small mb-0" style="line-height: 1.6;">
+              Locate exact subject modules and units rapidly through indexed categories and real-time database queries.
+            </p>
+          </div>
         </div>
-    </div>
+      </div>
 
-    <h2 class="fw-bold mb-4">What Makes Us Different</h2>
-    <div class="row g-4 mb-5">
-        <div class="col-md-6 col-lg-4">
-            <div class="card h-100">
-                <div class="card-body text-center">
-                    <div class="category-icon bg-primary bg-opacity-10 text-primary-custom mx-auto mb-3"><i class="fas fa-bolt"></i></div>
-                    <h5 class="fw-semibold">Quick Access</h5>
-                    <p class="text-muted small mb-0">Find materials instantly with our powerful search and organized categories.</p>
-                </div>
+      <div class="col-md-6 col-lg-4">
+        <div class="card h-100 p-2">
+          <div class="card-body">
+            <div class="rounded-circle bg-success bg-opacity-10 text-success border border-success border-opacity-25 d-flex align-items-center justify-content-center mb-3"
+                 style="width: 48px; height: 48px; font-size: 1.25rem;">
+              <i class="fas fa-shield-alt" aria-hidden="true"></i>
             </div>
+            <h3 class="font-serif fw-normal h5 mb-2">Authenticated Integrity</h3>
+            <p class="text-secondary small mb-0" style="line-height: 1.6;">
+              Every document is scanned and verified before indexing. Secure signed sessions and cryptographic hashing protect accounts.
+            </p>
+          </div>
         </div>
-        <div class="col-md-6 col-lg-4">
-            <div class="card h-100">
-                <div class="card-body text-center">
-                    <div class="category-icon bg-success bg-opacity-10 text-success mx-auto mb-3"><i class="fas fa-lock"></i></div>
-                    <h5 class="fw-semibold">Secure & Reliable</h5>
-                    <p class="text-muted small mb-0">Your data is protected. All materials are verified and safe to download.</p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg-4">
-            <div class="card h-100">
-                <div class="card-body text-center">
-                    <div class="category-icon bg-info bg-opacity-10 text-info mx-auto mb-3"><i class="fas fa-mobile-alt"></i></div>
-                    <h5 class="fw-semibold">Mobile Friendly</h5>
-                    <p class="text-muted small mb-0">Access materials on any device with our fully responsive design.</p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg-4">
-            <div class="card h-100">
-                <div class="card-body text-center">
-                    <div class="category-icon bg-warning bg-opacity-10 text-warning mx-auto mb-3"><i class="fas fa-sync-alt"></i></div>
-                    <h5 class="fw-semibold">Regular Updates</h5>
-                    <p class="text-muted small mb-0">New materials added regularly to keep you up to date with your syllabus.</p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg-4">
-            <div class="card h-100">
-                <div class="card-body text-center">
-                    <div class="category-icon bg-danger bg-opacity-10 text-danger mx-auto mb-3"><i class="fas fa-heart"></i></div>
-                    <h5 class="fw-semibold">Favorites</h5>
-                    <p class="text-muted small mb-0">Save materials to your favorites for quick access later.</p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg-4">
-            <div class="card h-100">
-                <div class="card-body text-center">
-                    <div class="category-icon bg-purple bg-opacity-10 text-purple mx-auto mb-3"><i class="fas fa-users"></i></div>
-                    <h5 class="fw-semibold">Community</h5>
-                    <p class="text-muted small mb-0">Join a community of learners sharing knowledge and resources.</p>
-                </div>
-            </div>
-        </div>
-    </div>
+      </div>
 
-    <div class="card bg-primary text-white">
-        <div class="card-body text-center p-4">
-            <h3 class="fw-bold mb-2">Ready to Get Started?</h3>
-            <p class="mb-3 opacity-90">Join thousands of students already using StudyHub to ace their exams.</p>
-            <a href="{{ url_for('main.subjects') }}" class="btn btn-light fw-semibold">Browse Subjects</a>
+      <div class="col-md-6 col-lg-4">
+        <div class="card h-100 p-2">
+          <div class="card-body">
+            <div class="rounded-circle bg-info bg-opacity-10 text-info border border-info border-opacity-25 d-flex align-items-center justify-content-center mb-3"
+                 style="width: 48px; height: 48px; font-size: 1.25rem;">
+              <i class="fas fa-mobile-alt" aria-hidden="true"></i>
+            </div>
+            <h3 class="font-serif fw-normal h5 mb-2">Universal Fidelity</h3>
+            <p class="text-secondary small mb-0" style="line-height: 1.6;">
+              Fully responsive architecture calibrated for tablets, mobile terminals, and desktop workstations without content degradation.
+            </p>
+          </div>
         </div>
+      </div>
+
+      <div class="col-md-6 col-lg-4">
+        <div class="card h-100 p-2">
+          <div class="card-body">
+            <div class="rounded-circle bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25 d-flex align-items-center justify-content-center mb-3"
+                 style="width: 48px; height: 48px; font-size: 1.25rem;">
+              <i class="fas fa-sync" aria-hidden="true"></i>
+            </div>
+            <h3 class="font-serif fw-normal h5 mb-2">Curricular Synchronization</h3>
+            <p class="text-secondary small mb-0" style="line-height: 1.6;">
+              Active updates ensure ongoing conformity with university syllabus shifts, examination formats, and revision guidelines.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-md-6 col-lg-4">
+        <div class="card h-100 p-2">
+          <div class="card-body">
+            <div class="rounded-circle bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 d-flex align-items-center justify-content-center mb-3"
+                 style="width: 48px; height: 48px; font-size: 1.25rem;">
+              <i class="fas fa-bookmark" aria-hidden="true"></i>
+            </div>
+            <h3 class="font-serif fw-normal h5 mb-2">Personalized Desk</h3>
+            <p class="text-secondary small mb-0" style="line-height: 1.6;">
+              Flag vital documents, maintain individual reading lists, and receive immediate alerts when relevant materials are published.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-md-6 col-lg-4">
+        <div class="card h-100 p-2">
+          <div class="card-body">
+            <div class="rounded-circle bg-secondary bg-opacity-10 text-secondary border d-flex align-items-center justify-content-center mb-3"
+                 style="width: 48px; height: 48px; font-size: 1.25rem;">
+              <i class="fas fa-wifi" aria-hidden="true"></i>
+            </div>
+            <h3 class="font-serif fw-normal h5 mb-2">Offline Resilience</h3>
+            <p class="text-secondary small mb-0" style="line-height: 1.6;">
+              Engineered with progressive service worker technology to provide graceful offline alerts and localized cache fallbacks.
+            </p>
+          </div>
+        </div>
+      </div>
     </div>
+  </div>
+
+  <!-- Call to Action Banner -->
+  <div class="card bg-body-tertiary border text-center p-4 p-md-5">
+    <div class="card-body">
+      <h2 class="font-serif fw-normal mb-2" style="font-size: 2rem;">Begin Your Academic Exploration</h2>
+      <p class="text-secondary mx-auto mb-4" style="max-width: 540px;">
+        Explore curated engineering subject domains, past semester examination archives, and verified laboratory work.
+      </p>
+      <a href="{{ url_for('main.subjects') }}" class="btn btn-primary px-4 py-2">
+        <i class="fas fa-book-open me-2" aria-hidden="true"></i>Browse Engineering Disciplines
+      </a>
+    </div>
+  </div>
 </div>
 {% endblock %}

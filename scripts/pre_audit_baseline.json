@@ -1,0 +1,82 @@
+{
+  "databases": {
+    "college_study.sqlite": {
+      "size_bytes": 491520,
+      "md5": "f6cd2cbed4ff97ade3feae2cdd0a8d2f",
+      "integrity": "ok",
+      "table_count": 21,
+      "tables": {
+        "admin_audit_log": 890,
+        "admins": 1,
+        "announcements": 0,
+        "categories": 8,
+        "contact_messages": 50,
+        "datetime_test": 0,
+        "failed_login_attempts": 237,
+        "favorites": 0,
+        "guest_downloads": 5,
+        "guest_views": 69,
+        "login_history": 116,
+        "materials": 6,
+        "notification_queue_test": 0,
+        "pending_notifications": 15,
+        "settings": 11,
+        "sqlite_sequence": 17,
+        "subjects": 6,
+        "user_notifications": 4,
+        "user_oauth_accounts": 0,
+        "user_sessions": 14,
+        "users": 8
+      }
+    },
+    "college_study.sqlite.bak": {
+      "size_bytes": 196608,
+      "md5": "8744fb8049bf147b7ca71559fa83ab97"
+    },
+    "studyhub-local.sqlite": {
+      "size_bytes": 487424,
+      "md5": "65e7ae513e012aa1e78dc0a13762df13",
+      "integrity": "ok",
+      "table_count": 21,
+      "tables": {
+        "admin_audit_log": 835,
+        "admins": 1,
+        "announcements": 0,
+        "categories": 8,
+        "contact_messages": 0,
+        "datetime_test": 0,
+        "failed_login_attempts": 219,
+        "favorites": 6,
+        "guest_downloads": 5,
+        "guest_views": 36,
+        "login_history": 97,
+        "materials": 6,
+        "notification_queue_test": 0,
+        "pending_notifications": 15,
+        "settings": 11,
+        "sqlite_sequence": 18,
+        "subjects": 6,
+        "user_notifications": 4,
+        "user_oauth_accounts": 0,
+        "user_sessions": 9,
+        "users": 4
+      }
+    }
+  },
+  "uploads": {
+    "total_files": 15,
+    "total_bytes": 2901388,
+    "breakdown": {
+      ".": 0,
+      "assignments": 6,
+      "books": 1,
+      "important_questions": 1,
+      "notes": 1,
+      "other": 1,
+      "practicals": 1,
+      "profiles": 2,
+      "question_papers": 1,
+      "syllabus": 1
+    }
+  }
+}

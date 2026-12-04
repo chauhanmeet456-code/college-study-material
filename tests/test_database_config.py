@@ -98,6 +98,9 @@ def test_local_legacy_mysql_configuration_is_preserved():
 def test_render_uses_production_url_even_when_dev_url_is_present():
     selected, error, environment = resolve_database_configuration({
         'RENDER': 'true',
+        'ALLOW_RENDER_DATABASE': 'true',
+        'ALLOW_REMOTE_DATABASE': 'true',
+        'APPROVED_REMOTE_DATABASE_HOST': 'example.neon.tech',
         'DEV_DATABASE_URL': LOCAL_URL,
         'DATABASE_URL': PRODUCTION_URL,
     })
@@ -110,6 +113,7 @@ def test_render_uses_production_url_even_when_dev_url_is_present():
 def test_render_requires_production_database_url():
     selected, error, environment = resolve_database_configuration({
         'RENDER_SERVICE_ID': 'srv-example',
+        'ALLOW_RENDER_DATABASE': 'true',
         'DEV_DATABASE_URL': LOCAL_URL,
     })
 
@@ -121,6 +125,7 @@ def test_render_requires_production_database_url():
 def test_render_does_not_fall_back_to_sqlite_when_database_is_missing():
     selected, error, environment = resolve_database_configuration({
         'RENDER': 'true',
+        'ALLOW_RENDER_DATABASE': 'true',
         'USE_SQLITE': 'true',
     })
 
@@ -144,6 +149,7 @@ def test_invalid_urls_are_rejected_without_echoing_credentials():
 def test_invalid_ssl_mode_is_rejected():
     selected, error, _ = resolve_database_configuration({
         'RENDER': 'true',
+        'ALLOW_RENDER_DATABASE': 'true',
         'DATABASE_URL': PRODUCTION_URL.replace(
             'sslmode=require', 'sslmode=insecure'
         ),
@@ -163,13 +169,13 @@ def test_explicit_sqlite_does_not_require_a_postgres_url():
     assert environment == 'development'
 
 
-def test_dev_database_url_precedes_explicit_sqlite_without_backend_override():
+def test_sqlite_flag_precedes_development_url():
     selected, error, environment = resolve_database_configuration({
         'DEV_DATABASE_URL': LOCAL_URL,
         'USE_SQLITE': 'true',
     })
 
-    assert selected == LOCAL_URL
+    assert selected is None
     assert error is None
     assert environment == 'development'
 
@@ -181,5 +187,77 @@ def test_explicit_local_sqlite_ignores_inherited_remote_database_url():
     })
 
     assert selected is None
+    assert error is None
+    assert environment == 'development'
+
+
+def test_database_backend_sqlite_precedes_inherited_remote_urls():
+    selected, error, environment = resolve_database_configuration({
+        'DATABASE_BACKEND': 'sqlite',
+        'DEV_DATABASE_URL': PRODUCTION_URL,
+        'DATABASE_URL': PRODUCTION_URL,
+    })
+
+    assert selected is None
+    assert error is None
+    assert environment == 'development'
+
+
+def test_render_markers_require_explicit_database_authorization():
+    selected, error, environment = resolve_database_configuration({
+        'RENDER': 'true',
+        'DATABASE_URL': PRODUCTION_URL,
+    })
+
+    assert selected is None
+    assert 'ALLOW_RENDER_DATABASE' in error
+    assert environment == 'render'
+
+
+def test_render_markers_conflicting_with_sqlite_fail_closed():
+    selected, error, environment = resolve_database_configuration({
+        'RENDER_SERVICE_ID': 'inherited-render-marker',
+        'DATABASE_BACKEND': 'sqlite',
+        'DATABASE_URL': PRODUCTION_URL,
+    })
+
+    assert selected is None
+    assert 'conflict' in error
+    assert environment == 'render'
+
+
+def test_remote_development_postgres_requires_database_authorization():
+    selected, error, environment = resolve_database_configuration({
+        'DATABASE_BACKEND': 'postgresql',
+        'DEV_DATABASE_URL': PRODUCTION_URL,
+    })
+
+    assert selected is None
+    assert 'ALLOW_REMOTE_DATABASE' in error
+    assert environment == 'development'
+
+
+def test_remote_development_postgres_requires_matching_approved_host():
+    selected, error, environment = resolve_database_configuration({
+        'DATABASE_BACKEND': 'postgresql',
+        'DEV_DATABASE_URL': PRODUCTION_URL,
+        'ALLOW_REMOTE_DATABASE': 'true',
+        'APPROVED_REMOTE_DATABASE_HOST': 'another.example.neon.tech',
+    })
+
+    assert selected is None
+    assert 'does not match' in error
+    assert environment == 'development'
+
+
+def test_remote_development_postgres_accepts_exact_approved_host():
+    selected, error, environment = resolve_database_configuration({
+        'DATABASE_BACKEND': 'postgresql',
+        'DEV_DATABASE_URL': PRODUCTION_URL,
+        'ALLOW_REMOTE_DATABASE': 'true',
+        'APPROVED_REMOTE_DATABASE_HOST': 'EXAMPLE.NEON.TECH.',
+    })
+
+    assert selected == PRODUCTION_URL
     assert error is None
     assert environment == 'development'

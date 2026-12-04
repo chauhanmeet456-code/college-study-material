@@ -65,6 +65,7 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
+  // 1. Static asset caching (CSS, JS, WebP, SVG, PNG)
   if (isCacheableStatic(url)) {
     event.respondWith((async () => {
       const cache = await caches.open(STATIC_CACHE);
@@ -91,7 +92,10 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  if (request.mode === 'navigate' && isPublicNavigation(url)) {
+  // 2. Navigation requests: Network-first with offline fallback
+  // Covers public pages, student auth/portal, and admin portal.
+  // Sensitive/authenticated HTML responses are NEVER cached in CacheStorage.
+  if (request.mode === 'navigate') {
     event.respondWith(fetch(request).catch(async () => {
       const offlinePage = await caches.match('/static/offline.html');
       return offlinePage || new Response('You are offline.', {

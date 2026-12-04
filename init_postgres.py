@@ -11,6 +11,7 @@ import os
 import sys
 import psycopg
 from config import Config
+from utils.database import authorize_schema_extensions
 
 
 SCHEMA_SQL = """
@@ -326,6 +327,13 @@ $$;
 
 
 def init_postgres():
+    if os.getenv('CONFIRM_POSTGRES_SCHEMA_INIT') != 'YES':
+        raise RuntimeError(
+            'PostgreSQL schema initialization requires '
+            'CONFIRM_POSTGRES_SCHEMA_INIT=YES.'
+        )
+    authorize_schema_extensions()
+
     if not Config.USE_POSTGRES:
         if Config.IS_RENDER:
             raise RuntimeError("Render PostgreSQL DATABASE_URL is not configured.")

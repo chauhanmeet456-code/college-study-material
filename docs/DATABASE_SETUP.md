@@ -11,13 +11,17 @@ The application supports three backends, selected explicitly by environment:
 | **PostgreSQL (Render)** | `DATABASE_URL=<url>` | Production (NeonDB) |
 | **MySQL** | `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Explicitly configured |
 
-**Priority:** Render requires production `DATABASE_URL` and ignores the local
-`.env`. Locally, `DATABASE_BACKEND` can explicitly select a backend; otherwise
-`DEV_DATABASE_URL` / `LOCAL_DATABASE_URL` selects PostgreSQL when configured,
-then `USE_SQLITE=true` selects SQLite, then configured `DB_*` values retain
-MySQL support. Local `DATABASE_URL` is never used as a fallback. Set
-`DATABASE_BACKEND=postgresql` to require a local PostgreSQL URL and report a
-clear configuration error when it is absent.
+**Priority:** Render markers require explicit `ALLOW_RENDER_DATABASE=true`
+before the production `DATABASE_URL` can be selected. A remote PostgreSQL URL
+also requires `ALLOW_REMOTE_DATABASE=true` and an exact
+`APPROVED_REMOTE_DATABASE_HOST` match. Locally, `DATABASE_BACKEND=sqlite`
+selects SQLite before development URLs and ignores inherited remote database
+URLs; without Render markers, `USE_SQLITE=true` also selects SQLite before
+development URLs. `DEV_DATABASE_URL` / `LOCAL_DATABASE_URL` selects PostgreSQL
+only when explicitly configured and remote targets have been authorized.
+`DATABASE_URL` is never a local fallback. Set
+`DATABASE_BACKEND=postgresql` to require a development PostgreSQL URL and
+report a clear configuration error when it is absent.
 
 ## Required Environment Variables
 
@@ -27,6 +31,9 @@ clear configuration error when it is absent.
 | `USE_SQLITE` | SQLite | Set to `true` for SQLite development mode |
 | `DATABASE_BACKEND` | Optional local override | Set to `postgresql`, `sqlite`, or `mysql`; `postgresql` requires a local development URL |
 | `DATABASE_URL` | Render PostgreSQL | Full production PostgreSQL connection string |
+| `ALLOW_RENDER_DATABASE` | Render PostgreSQL | Must be `true` to honor Render deployment markers and select its database |
+| `ALLOW_REMOTE_DATABASE` | Remote PostgreSQL | Must be `true` before selecting any non-loopback PostgreSQL host |
+| `APPROVED_REMOTE_DATABASE_HOST` | Remote PostgreSQL | Exact approved hostname (no scheme, port, or database path) |
 | `DEV_DATABASE_URL` | Local PostgreSQL | Full local-development PostgreSQL connection string |
 | `LOCAL_DATABASE_URL` | Local PostgreSQL | Alternate local PostgreSQL connection string |
 | `SQLITE_DB` | SQLite / migration | Optional explicit SQLite database file path |
@@ -39,21 +46,34 @@ clear configuration error when it is absent.
 | `MAIL_PORT` | All | SMTP port (default: 587) |
 | `MAIL_USERNAME` | All | SMTP username (optional) |
 | `MAIL_PASSWORD` | All | SMTP password (optional) |
+| `RUN_SCHEMA_EXTENSIONS` | Schema updates | Must be `true` to run additive schema extensions; defaults to disabled |
+| `ALLOW_REMOTE_SCHEMA_EXTENSIONS` | Remote schema updates | Must be `true` in addition to the approved-host match for remote PostgreSQL DDL |
+| `CONFIRM_POSTGRES_SCHEMA_INIT` | PostgreSQL initializer | Must equal `YES` to run `init_postgres.py` |
 
 ## PostgreSQL Configuration
 
-For local development, set `DEV_DATABASE_URL` to a local PostgreSQL instance:
+For local development with PostgreSQL, set `DEV_DATABASE_URL` to a loopback
+PostgreSQL instance:
 
 ```env
 USE_SQLITE=false
 DEV_DATABASE_URL=postgresql://postgres@localhost:5432/college_study
 ```
 
-For Render, set the production connection string as `DATABASE_URL` in the
-Render environment. Do not copy the production URL into the local `.env`.
-Development migration targets must use a loopback host. Use
-`DATABASE_BACKEND=postgresql` to make the application require local PostgreSQL
-instead of selecting a configured SQLite or MySQL backend.
+Remote PostgreSQL development requires all three of `ALLOW_REMOTE_DATABASE=true`,
+`APPROVED_REMOTE_DATABASE_HOST=<exact-host>`, and an explicit remote URL. For
+Render, set `ALLOW_RENDER_DATABASE=true`, `ALLOW_REMOTE_DATABASE=true`,
+`APPROVED_REMOTE_DATABASE_HOST` to the exact database hostname, and the
+production `DATABASE_URL` in the Render environment. Do not copy the production
+URL or Render markers into the local `.env`. Development migration targets
+should use a loopback host. Use `DATABASE_BACKEND=postgresql` to require a
+development PostgreSQL URL rather than selecting SQLite or MySQL.
+
+Automatic schema extensions run only when `RUN_SCHEMA_EXTENSIONS=true`.
+Remote PostgreSQL schema changes additionally require
+`ALLOW_REMOTE_SCHEMA_EXTENSIONS=true` and the selected host to exactly match
+`APPROVED_REMOTE_DATABASE_HOST`. Leave these flags unset for normal startup;
+prefer a reviewed, one-shot migration when schema changes are intended.
 
 Never expose the complete connection string in documentation or logs.
 
@@ -66,17 +86,32 @@ Never expose the complete connection string in documentation or logs.
 
 ## SQLite Configuration
 
-SQLite is opt-in and disabled on Render. Set `DATABASE_BACKEND=sqlite` (or
-`USE_SQLITE=true` when no development PostgreSQL URL is configured) in the
-local `.env` before running the initializer; it refuses to initialize otherwise.
+SQLite is the default and recommended engine for local development. Set
+`DATABASE_BACKEND=sqlite` and `USE_SQLITE=true` in the local `.env`. SQLite is
+strictly disabled when Render deployment markers are present.
 
 ```env
 DATABASE_BACKEND=sqlite
 USE_SQLITE=true
+SQLITE_DB=instance/college_study.sqlite
+RUN_SCHEMA_EXTENSIONS=false
 ```
 
-Run `python init_sqlite.py` only after explicitly enabling SQLite. The database
-path defaults to `instance/college_study.sqlite`; override it with `SQLITE_DB`.
+### Protected Local Database (`instance/college_study.sqlite`)
+
+The primary working local database file is `instance/college_study.sqlite`. It
+contains the verified academic catalog (all 87 materials, 9 subjects, 8 categories,
+8 users, 1 admin, 11 system settings, and audit logs).
+
+**CRITICAL DATA PRESERVATION RULES:**
+- **Never drop, delete, or overwrite** `instance/college_study.sqlite`.
+- Do NOT run `python init_sqlite.py` on an existing database — it will recreate tables and erase production records.
+- Leave `RUN_SCHEMA_EXTENSIONS=false` during routine startup.
+- Always verify database integrity and create a backup before performing any migration or schema change:
+  ```powershell
+  Copy-Item instance\college_study.sqlite instance\college_study.sqlite.bak
+  ```
+- A synchronized local safety copy is also maintained at `instance/studyhub-local.sqlite`.
 
 ## MySQL Configuration
 
@@ -110,9 +145,12 @@ settings, and auto-migration columns via `ALTER TABLE` if missing.
 ### PostgreSQL
 
 ```bash
-python init_postgres.py
+RUN_SCHEMA_EXTENSIONS=true CONFIRM_POSTGRES_SCHEMA_INIT=YES python init_postgres.py
 ```
 
+The initializer refuses to connect unless the explicit confirmation is set.
+It also requires `RUN_SCHEMA_EXTENSIONS=true`; a remote target additionally
+requires the remote-schema authorization flag and exact approved-host match.
 Creates 16 base tables with PostgreSQL-compatible DDL:
 - `SERIAL PRIMARY KEY` (auto-incrementing)
 - Triggers as functions for `updated_at` auto-update

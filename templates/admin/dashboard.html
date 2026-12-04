@@ -1,53 +1,58 @@
-{% extends "admin/base.html" %} {% block title %}Dashboard - Admin{% endblock %}
-{% block page_title %}Dashboard{% endblock %} {% block content %}
-<div
-  class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4"
->
+{% extends "admin/base.html" %}
+{% block title %}Dashboard - Admin StudyHub{% endblock %}
+{% block page_title %}Executive Dashboard{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4 pb-2 border-bottom">
   <div>
-    <h2 class="fw-bold mb-0">
+    <div class="d-inline-flex align-items-center gap-2 mb-1">
+      <span class="badge-category"><i class="fas fa-university me-1" aria-hidden="true"></i>INSTITUTION OVERVIEW</span>
+      <span class="text-muted small font-mono">Real-time Metrics</span>
+    </div>
+    <h1 class="font-serif fw-normal mb-1" style="font-size: 2rem;">
       Welcome back, {{ admin.name if admin else 'Admin' }}
-    </h2>
-    <p class="text-muted mb-0">
-      Here's what's happening with your platform today.
+    </h1>
+    <p class="text-secondary small mb-0">
+      Academic holdings, scholar engagement, and active catalogue telemetry.
     </p>
   </div>
   <a href="{{ url_for('admin.add_material') }}" class="btn btn-primary">
-    <i class="fas fa-plus me-2"></i>Upload Material
+    <i class="fas fa-plus me-2" aria-hidden="true"></i>Upload Material
   </a>
 </div>
 
+<!-- Key Stat Cards -->
 <div class="row g-3 mb-4">
   <div class="col-6 col-md-4 col-xl-3">
-    <div class="stat-card">
+    <div class="stat-card h-100">
       <div class="d-flex align-items-center gap-3">
-        <div class="stat-icon bg-primary bg-opacity-10 text-primary">
-          <i class="fas fa-users"></i>
+        <div class="stat-icon">
+          <i class="fas fa-users" aria-hidden="true"></i>
         </div>
         <div>
           <div class="stat-number">{{ total_students }}</div>
-          <div class="stat-label">Total Students</div>
+          <div class="stat-label">Total Scholars</div>
         </div>
       </div>
     </div>
   </div>
   <div class="col-6 col-md-4 col-xl-3">
-    <div class="stat-card">
+    <div class="stat-card h-100">
       <div class="d-flex align-items-center gap-3">
-        <div class="stat-icon bg-success bg-opacity-10 text-success">
-          <i class="fas fa-book"></i>
+        <div class="stat-icon">
+          <i class="fas fa-book" aria-hidden="true"></i>
         </div>
         <div>
           <div class="stat-number">{{ total_subjects }}</div>
-          <div class="stat-label">Total Subjects</div>
+          <div class="stat-label">Active Subjects</div>
         </div>
       </div>
     </div>
   </div>
   <div class="col-6 col-md-4 col-xl-3">
-    <div class="stat-card">
+    <div class="stat-card h-100">
       <div class="d-flex align-items-center gap-3">
-        <div class="stat-icon bg-warning bg-opacity-10 text-warning">
-          <i class="fas fa-file-alt"></i>
+        <div class="stat-icon">
+          <i class="fas fa-file-alt" aria-hidden="true"></i>
         </div>
         <div>
           <div class="stat-number">{{ total_materials }}</div>
@@ -57,62 +62,62 @@
     </div>
   </div>
   <div class="col-6 col-md-4 col-xl-3">
-    <div class="stat-card">
+    <div class="stat-card h-100">
       <div class="d-flex align-items-center gap-3">
-        <div class="stat-icon bg-info bg-opacity-10 text-info">
-          <i class="fas fa-sticky-note"></i>
+        <div class="stat-icon">
+          <i class="fas fa-sticky-note" aria-hidden="true"></i>
         </div>
         <div>
           <div class="stat-number">{{ total_notes }}</div>
-          <div class="stat-label">Total Notes</div>
+          <div class="stat-label">Lecture Notes</div>
         </div>
       </div>
     </div>
   </div>
   <div class="col-6 col-md-4 col-xl-3">
-    <div class="stat-card">
+    <div class="stat-card h-100">
       <div class="d-flex align-items-center gap-3">
-        <div class="stat-icon bg-danger bg-opacity-10 text-danger">
-          <i class="fas fa-tasks"></i>
+        <div class="stat-icon">
+          <i class="fas fa-tasks" aria-hidden="true"></i>
         </div>
         <div>
           <div class="stat-number">{{ total_assignments }}</div>
-          <div class="stat-label">Total Assignments</div>
+          <div class="stat-label">Assignments</div>
         </div>
       </div>
     </div>
   </div>
   <div class="col-6 col-md-4 col-xl-3">
-    <div class="stat-card">
+    <div class="stat-card h-100">
       <div class="d-flex align-items-center gap-3">
-        <div class="stat-icon bg-secondary bg-opacity-10 text-secondary">
-          <i class="fas fa-book-open"></i>
+        <div class="stat-icon">
+          <i class="fas fa-book-open" aria-hidden="true"></i>
         </div>
         <div>
           <div class="stat-number">{{ total_books }}</div>
-          <div class="stat-label">Total Books</div>
+          <div class="stat-label">Textbooks</div>
         </div>
       </div>
     </div>
   </div>
   <div class="col-6 col-md-4 col-xl-3">
-    <div class="stat-card">
+    <div class="stat-card h-100">
       <div class="d-flex align-items-center gap-3">
-        <div class="stat-icon bg-success bg-opacity-10 text-success">
-          <i class="fas fa-flask"></i>
+        <div class="stat-icon">
+          <i class="fas fa-flask" aria-hidden="true"></i>
         </div>
         <div>
           <div class="stat-number">{{ total_practicals }}</div>
-          <div class="stat-label">Total Practicals</div>
+          <div class="stat-label">Lab Manuals</div>
         </div>
       </div>
     </div>
   </div>
   <div class="col-6 col-md-4 col-xl-3">
-    <div class="stat-card">
+    <div class="stat-card h-100">
       <div class="d-flex align-items-center gap-3">
-        <div class="stat-icon bg-primary bg-opacity-10 text-primary">
-          <i class="fas fa-download"></i>
+        <div class="stat-icon">
+          <i class="fas fa-download" aria-hidden="true"></i>
         </div>
         <div>
           <div class="stat-number">{{ total_downloads }}</div>
@@ -122,115 +127,100 @@
     </div>
   </div>
   <div class="col-6 col-md-4 col-xl-3">
-    <div class="stat-card">
+    <div class="stat-card h-100">
       <div class="d-flex align-items-center gap-3">
-        <div class="stat-icon bg-info bg-opacity-10 text-info">
-          <i class="fas fa-eye"></i>
+        <div class="stat-icon">
+          <i class="fas fa-eye" aria-hidden="true"></i>
         </div>
         <div>
           <div class="stat-number">{{ total_views }}</div>
-          <div class="stat-label">Total Views</div>
+          <div class="stat-label">Document Views</div>
         </div>
       </div>
     </div>
   </div>
 </div>
 
-<div class="row g-3">
-  <div class="col-lg-6">
+<div class="row g-4">
+  <!-- Material Distribution Breakdown -->
+  <div class="col-lg-7">
     <div class="card h-100">
-      <div class="card-header bg-transparent border-0 pt-3 px-3">
-        <h6 class="fw-semibold mb-0">Materials by Category</h6>
+      <div class="card-header bg-transparent py-3 border-bottom d-flex align-items-center gap-2">
+        <i class="fas fa-chart-pie text-primary-custom" aria-hidden="true"></i>
+        <h2 class="h6 fw-semibold mb-0">Catalogue Category Distribution</h2>
       </div>
-      <div class="card-body">
-        {% set max_cat = [total_notes, total_assignments, total_books,
-        total_practicals] | max %} {% if max_cat > 0 %}
-        <div class="mb-3">
+      <div class="card-body p-4">
+        {% set max_cat = [total_notes, total_assignments, total_books, total_practicals] | max %}
+        {% if max_cat > 0 %}
+        <div class="mb-4">
           <div class="d-flex justify-content-between mb-1">
-            <span class="small">Notes</span>
-            <span class="small fw-semibold">{{ total_notes }}</span>
+            <span class="small fw-semibold text-secondary text-uppercase" style="letter-spacing:0.04em;">Lecture Notes</span>
+            <span class="small font-mono fw-semibold">{{ total_notes }} docs</span>
           </div>
-          <div class="progress-bar-custom">
-            <div
-              class="progress-fill bg-primary"
-              style="width: {{ (total_notes / max_cat * 100) if max_cat else 0 }}%"
-            ></div>
+          <div class="progress" style="height: 6px; background-color: var(--border-color);">
+            <div class="progress-bar bg-primary" role="progressbar" style="width: {{ (total_notes / max_cat * 100) if max_cat else 0 }}%" aria-valuenow="{{ total_notes }}" aria-valuemin="0" aria-valuemax="{{ max_cat }}"></div>
           </div>
         </div>
-        <div class="mb-3">
+        <div class="mb-4">
           <div class="d-flex justify-content-between mb-1">
-            <span class="small">Assignments</span>
-            <span class="small fw-semibold">{{ total_assignments }}</span>
+            <span class="small fw-semibold text-secondary text-uppercase" style="letter-spacing:0.04em;">Assignments &amp; Problem Sets</span>
+            <span class="small font-mono fw-semibold">{{ total_assignments }} docs</span>
           </div>
-          <div class="progress-bar-custom">
-            <div
-              class="progress-fill bg-warning"
-              style="width: {{ (total_assignments / max_cat * 100) if max_cat else 0 }}%"
-            ></div>
+          <div class="progress" style="height: 6px; background-color: var(--border-color);">
+            <div class="progress-bar bg-warning" role="progressbar" style="width: {{ (total_assignments / max_cat * 100) if max_cat else 0 }}%" aria-valuenow="{{ total_assignments }}" aria-valuemin="0" aria-valuemax="{{ max_cat }}"></div>
           </div>
         </div>
-        <div class="mb-3">
+        <div class="mb-4">
           <div class="d-flex justify-content-between mb-1">
-            <span class="small">Books</span>
-            <span class="small fw-semibold">{{ total_books }}</span>
+            <span class="small fw-semibold text-secondary text-uppercase" style="letter-spacing:0.04em;">Standard Reference Textbooks</span>
+            <span class="small font-mono fw-semibold">{{ total_books }} docs</span>
           </div>
-          <div class="progress-bar-custom">
-            <div
-              class="progress-fill bg-success"
-              style="width: {{ (total_books / max_cat * 100) if max_cat else 0 }}%"
-            ></div>
+          <div class="progress" style="height: 6px; background-color: var(--border-color);">
+            <div class="progress-bar bg-success" role="progressbar" style="width: {{ (total_books / max_cat * 100) if max_cat else 0 }}%" aria-valuenow="{{ total_books }}" aria-valuemin="0" aria-valuemax="{{ max_cat }}"></div>
           </div>
         </div>
         <div>
           <div class="d-flex justify-content-between mb-1">
-            <span class="small">Practicals</span>
-            <span class="small fw-semibold">{{ total_practicals }}</span>
+            <span class="small fw-semibold text-secondary text-uppercase" style="letter-spacing:0.04em;">Practical Manuals &amp; Lab Code</span>
+            <span class="small font-mono fw-semibold">{{ total_practicals }} docs</span>
           </div>
-          <div class="progress-bar-custom">
-            <div
-              class="progress-fill bg-danger"
-              style="width: {{ (total_practicals / max_cat * 100) if max_cat else 0 }}%"
-            ></div>
+          <div class="progress" style="height: 6px; background-color: var(--border-color);">
+            <div class="progress-bar bg-danger" role="progressbar" style="width: {{ (total_practicals / max_cat * 100) if max_cat else 0 }}%" aria-valuenow="{{ total_practicals }}" aria-valuemin="0" aria-valuemax="{{ max_cat }}"></div>
           </div>
         </div>
         {% else %}
-        <p class="text-muted text-center mb-0">
-          No materials yet. Start by uploading some materials.
-        </p>
+        <div class="text-center py-4 text-muted">
+          <p class="mb-0 small">No categorized materials indexed in database yet.</p>
+        </div>
         {% endif %}
       </div>
     </div>
   </div>
-  <div class="col-lg-6">
+
+  <!-- Quick Action Controls -->
+  <div class="col-lg-5">
     <div class="card h-100">
-      <div class="card-header bg-transparent border-0 pt-3 px-3">
-        <h6 class="fw-semibold mb-0">Quick Actions</h6>
+      <div class="card-header bg-transparent py-3 border-bottom d-flex align-items-center gap-2">
+        <i class="fas fa-bolt text-primary-custom" aria-hidden="true"></i>
+        <h2 class="h6 fw-semibold mb-0">Management Quick Actions</h2>
       </div>
-      <div class="card-body">
+      <div class="card-body p-4">
         <div class="d-grid gap-2">
-          <a
-            href="{{ url_for('admin.add_subject') }}"
-            class="btn btn-outline-primary text-start"
-          >
-            <i class="fas fa-plus-circle me-2"></i> Add New Subject
+          <a href="{{ url_for('admin.add_subject') }}" class="btn btn-outline-primary text-start p-3 d-flex justify-content-between align-items-center">
+            <span><i class="fas fa-plus-circle text-primary-custom me-2" aria-hidden="true"></i>Create New Subject</span>
+            <i class="fas fa-chevron-right small text-muted" aria-hidden="true"></i>
           </a>
-          <a
-            href="{{ url_for('admin.add_material') }}"
-            class="btn btn-outline-primary text-start"
-          >
-            <i class="fas fa-upload me-2"></i> Upload New Material
+          <a href="{{ url_for('admin.add_material') }}" class="btn btn-outline-primary text-start p-3 d-flex justify-content-between align-items-center">
+            <span><i class="fas fa-upload text-primary-custom me-2" aria-hidden="true"></i>Upload Study Document</span>
+            <i class="fas fa-chevron-right small text-muted" aria-hidden="true"></i>
           </a>
-          <a
-            href="{{ url_for('admin.add_category') if url_for('admin.add_category') else '#' }}"
-            class="btn btn-outline-primary text-start"
-          >
-            <i class="fas fa-tag me-2"></i> Add New Category
+          <a href="{{ url_for('admin.add_category') if url_for('admin.add_category') else '#' }}" class="btn btn-outline-primary text-start p-3 d-flex justify-content-between align-items-center">
+            <span><i class="fas fa-tags text-primary-custom me-2" aria-hidden="true"></i>Configure Categories</span>
+            <i class="fas fa-chevron-right small text-muted" aria-hidden="true"></i>
           </a>
-          <a
-            href="{{ url_for('admin.users_list') }}"
-            class="btn btn-outline-primary text-start"
-          >
-            <i class="fas fa-users me-2"></i> Manage Users
+          <a href="{{ url_for('admin.users_list') }}" class="btn btn-outline-primary text-start p-3 d-flex justify-content-between align-items-center">
+            <span><i class="fas fa-users text-primary-custom me-2" aria-hidden="true"></i>Inspect Scholar Registry</span>
+            <i class="fas fa-chevron-right small text-muted" aria-hidden="true"></i>
           </a>
         </div>
       </div>

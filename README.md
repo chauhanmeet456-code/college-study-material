@@ -10,6 +10,7 @@ Supports explicitly configured SQLite (optional local development), PostgreSQL/N
 - **Database-Driven**: All subjects, materials, and categories managed from Admin Panel
 - **Multi-Database Support**: explicitly selected SQLite (optional local development), PostgreSQL/NeonDB, and MySQL
 - **Responsive Design**: Works on mobile, tablet, and desktop with dark mode support
+- **PDF Viewer**: Multi-page continuous vertical scroll viewer powered by local PDF.js v3.11.174, featuring a custom dark-themed right-side scrollbar, on-demand lazy canvas/text-layer rendering, text selection and copying, document-wide keyword search with synchronized multi-page jump, and responsive zoom/fit-width controls without external CDN dependencies
 - **Announcements**: Admin-published announcements are persisted as private user notifications and delivered in real time
 - **Cookie consent**: Necessary session/security cookies remain enabled; optional display preferences are opt-in
 - **Social previews**: Public pages include page-aware Open Graph and Twitter/X metadata with a configurable canonical HTTPS origin
@@ -30,30 +31,33 @@ Supports explicitly configured SQLite (optional local development), PostgreSQL/N
 ```
 college-study-material/
 ├── app.py                    # Flask application factory and entry point
-├── config.py                 # Configuration (database, sessions, security)
+├── config.py                 # Environment and application configuration
+├── init_sqlite.py            # Local SQLite schema initializer
+├── init_postgres.py          # PostgreSQL schema initializer
+├── migrate_to_postgres.py    # SQLite → PostgreSQL migration utility
+├── migrate_materials_to_b2.py # Backblaze B2 material migration utility
 ├── requirements.txt          # Python dependencies
+├── Procfile                  # Render/Gunicorn process entry
+├── pytest.ini                # Pytest discovery configuration
 ├── .env.example              # Environment variable template
-├── .env                      # Actual environment config (.gitignore'd)
-├── init_sqlite.py            # SQLite database initialization
-├── init_postgres.py          # PostgreSQL schema initialization
-├── migrate_to_postgres.py    # SQLite → PostgreSQL migration script
-├── migrate_materials_to_b2.py # Safe local materials → Backblaze B2 migration
+├── .env                      # Local secrets (gitignored; never edit or commit)
 ├── models/
 │   ├── __init__.py
 │   ├── user.py
 │   ├── admin.py
 │   ├── subject.py
 │   ├── material.py
-│   ├── session.py
-│   ├── settings.py
 │   ├── message.py
 │   ├── notification.py
-│   └── oauth_account.py
+│   ├── oauth_account.py
+│   ├── session.py
+│   └── settings.py
 ├── routes/
+│   ├── __init__.py
+│   ├── main.py
 │   ├── auth.py
 │   ├── user.py
-│   ├── admin.py
-│   └── main.py
+│   └── admin.py
 ├── templates/
 │   ├── base.html
 │   ├── index.html
@@ -62,6 +66,7 @@ college-study-material/
 │   ├── material_details.html
 │   ├── pdf_viewer.html
 │   ├── search.html
+│   ├── explore.html
 │   ├── notes.html
 │   ├── assignments.html
 │   ├── books.html
@@ -71,6 +76,12 @@ college-study-material/
 │   ├── syllabus.html
 │   ├── about.html
 │   ├── contact.html
+│   ├── privacy_policy.html
+│   ├── terms_of_service.html
+│   ├── cookie_policy.html
+│   ├── partials/
+│   │   ├── cookie_consent.html
+│   │   └── social_metadata.html
 │   ├── auth/
 │   │   ├── login.html
 │   │   ├── register.html
@@ -105,26 +116,45 @@ college-study-material/
 │   └── user/
 │       ├── profile.html
 │       ├── favorites.html
+│       ├── notifications.html
 │       ├── confirm_delete_account.html
 │       └── login_history.html
 ├── static/
 │   ├── 404.html
 │   ├── 500.html
+│   ├── 403.html
+│   ├── offline.html
+│   ├── manifest.webmanifest
+│   ├── service-worker.js
+│   ├── css/
+│   │   ├── auth-oauth.css
+│   │   ├── cookie-consent.css
+│   │   ├── skeleton.css
+│   │   ├── studyhub-admin.css
+│   │   ├── studyhub-auth.css
+│   │   └── studyhub-shell.css
+│   ├── js/
+│   │   ├── pwa.js
+│   │   ├── studyhub.js
+│   │   ├── pdf.min.js             # Standalone PDF.js renderer
+│   │   └── pdf.worker.min.js      # PDF.js web worker
+│   ├── favicons/
 │   ├── images/                # og-studyhub.png (1200 x 630 default preview)
 │   └── uploads/
 │       ├── assignments/
-│       ├── books/
-│       ├── important_questions/
-│       ├── notes/
-│       ├── other/
+│       ├── books/             # tracked with .gitkeep
+│       ├── important_questions/ # tracked with .gitkeep
+│       ├── notes/             # tracked with .gitkeep
+│       ├── other/             # tracked with .gitkeep
 │       ├── practicals/
 │       ├── profiles/
-│       ├── question_papers/
-│       └── syllabus/
+│       ├── question_papers/   # tracked with .gitkeep
+│       └── syllabus/          # tracked with .gitkeep
 ├── utils/
 │   ├── database.py            # Database abstraction layer (SQLite/PostgreSQL/MySQL)
 │   ├── storage.py             # Private Backblaze B2 S3-compatible storage
 │   ├── auth.py
+│   ├── notifications.py
 │   ├── decorators.py
 │   ├── device.py
 │   ├── guest_activity.py
@@ -132,35 +162,47 @@ college-study-material/
 │   ├── otp.py
 │   ├── security.py
 │   ├── realtime.py
+│   ├── notification_worker.py
 │   ├── cookie_consent.py
 │   ├── google_oauth.py
 │   └── seo.py
+├── scripts/                  # Standalone diagnostic & maintenance tools
+│   ├── diagnostic_login.py    # Standalone login diagnostic script
+│   └── diagnostic_cursor.py   # Standalone cursor wrapper diagnostic
 ├── instance/
-│   ├── college_study.sqlite        # SQLite database (dev)
-│   └── college_study.sqlite.bak    # SQLite backup
+│   ├── college_study.sqlite        # SQLite database (primary local dev/testing)
+│   ├── college_study.sqlite.bak    # SQLite backup
+│   └── studyhub-local.sqlite       # Synchronized local SQLite fallback
 ├── tests/
-│   ├── test_studyhub_features.py
-│   ├── tests_project.py            # Main test suite (69 tests)
-│   ├── tests_session_management.py # Session management tests (40 tests)
-│   └── tests_session_edge_cases.py # Session edge case tests (29 tests)
+│   ├── conftest.py                 # Pytest fixtures and app factory
+│   ├── test_*.py                   # 9 unit test suites
+│   └── tests_*.py                  # 8 integration test suites (267 automated tests)
 ├── docs/
-│   ├── ARCHITECTURE.md
-│   ├── DESIGN.md
-│   ├── EMAIL_SETUP.md
-│   ├── IMPLEMENTATION_REPORT.md
-│   ├── MEMORY.md
-│   ├── NO_ERROR_REPORT.md
-│   ├── PRD.md
-│   ├── RULES.md
-│   └── TASKS.md
-├── reports/
-│   └── cleanup_candidates.md
-├── DATABASE_SETUP.md
-├── CHANGELOG.md
-├── TESTING.md
-├── PROJECT_REPORT.md
-└── Procfile                    # Production: threaded Gunicorn application factory
+│   ├── README.md
+│   ├── DATABASE_SETUP.md
+│   ├── SETUP.md
+│   ├── TESTING.md
+│   ├── PERFORMANCE_OPTIMIZATION_REPORT.md
+│   ├── SEO_PWA_PERFORMANCE_REPORT.md
+│   ├── CLEANUP_INVENTORY.md
+│   ├── CLEANUP_INVENTORY_REPORT.md
+│   └── other maintained setup, design, and recovery documents
+├── reports/                  # Migration reports and recovery records
+├── backups/                  # Protected local recovery and pre-change copies
+├── scratch/                  # Temporary diagnostics and browser captures; not runtime code
+├── venv/                     # Local virtual environment (not deployed)
+├── .kilo/                    # Preserved developer agent/worktree configuration
+└── .git/                     # Repository metadata
 ```
+
+Python source belongs in `app.py`, `routes/`, `models/`, or `utils/`.
+Maintained automated tests belong in `tests/`. Jinja templates belong in
+`templates/`, static assets in `static/css/`, `static/js/`, `static/images/`,
+and `static/favicons/`, and database migration tools remain at the project root
+as documented here and in [DATABASE_SETUP.md](docs/DATABASE_SETUP.md).
+The `instance/`, `backups/`, `static/uploads/`, `.env`, `venv/`, `.git/`, and
+`.kilo/` areas are protected operational or recovery directories and must not
+be normalized or deleted without separate review.
 
 ## Installation
 
@@ -683,20 +725,25 @@ already verified and there are no missing or failed files.
 
 ## Testing
 
-Three test suites are available:
+Run the complete pytest suite from the project root:
 
 ```bash
-# Main test suite (69 tests)
-python tests/tests_project.py
-
-# Session management tests (40 tests)
-python tests/tests_session_management.py
-
-# Session edge case tests (29 tests)
-python tests/tests_session_edge_cases.py
+python -m pytest -q
 ```
 
-See [TESTING.md](docs/TESTING.md) for detailed test documentation and results.
+Run direct project, session, or targeted tests as needed:
+
+```bash
+python tests/tests_project.py
+python tests/tests_session_management.py
+python tests/tests_session_edge_cases.py
+python -m pytest tests/test_database_config.py tests/test_schema_extension_authorization.py -q
+python -m compileall -q app.py config.py models routes utils tests scripts
+```
+
+Local database tests must use an explicitly isolated SQLite database. Do not
+run startup schema extensions or migrations against production PostgreSQL.
+See [TESTING.md](docs/TESTING.md) for detailed test documentation.
 
 ## License
 

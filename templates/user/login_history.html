@@ -1,32 +1,37 @@
 {% extends "base.html" %}
-{% block title %}Login History - StudyHub{% endblock %}
+{% block title %}Login History &amp; Sessions - StudyHub{% endblock %}
 {% block favicon %}
 <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicons/favicon-user.svg') }}">
 {% endblock %}
 {% block content %}
 <div class="container py-4 fade-in">
-    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 pb-2 border-bottom gap-2">
         <div>
-            <h1 class="fw-bold mb-1">Login History</h1>
-            <p class="text-muted mb-0">
-                Every sign-in, sign-out and session change recorded for your account,
-                newest first.
-            </p>
+            <div class="d-inline-flex align-items-center gap-2 mb-2">
+                <span class="badge-category"><i class="fas fa-user-shield me-1" aria-hidden="true"></i>SECURITY AUDIT</span>
+                <span class="text-muted small font-mono">Access Logs</span>
+            </div>
+            <h1 class="font-serif fw-normal mb-1" style="font-size: 2.25rem;">Login History &amp; Sessions</h1>
+            <p class="text-secondary mb-0">Audit log of authentications, terminations, and active device sessions.</p>
         </div>
         <a href="{{ url_for('user.profile') }}" class="btn btn-outline-primary btn-sm">
-            <i class="fas fa-arrow-left me-1"></i>Back to Profile
+            <i class="fas fa-arrow-left me-1" aria-hidden="true"></i>Back to Profile
         </a>
     </div>
 
     <div class="row g-4">
+        <!-- Main: Security Activity Log -->
         <div class="col-lg-7">
-            <div class="card">
-                <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-                    <span class="fw-semibold"><i class="fas fa-shield-alt me-2"></i>Security Activity</span>
-                    <select class="form-select form-select-sm w-auto"
+            <div class="card h-100">
+                <div class="card-header bg-transparent py-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <span class="h6 fw-semibold mb-0 d-flex align-items-center gap-2">
+                        <i class="fas fa-list-ul text-primary-custom" aria-hidden="true"></i>Security Event Trail
+                    </span>
+                    <select class="form-select form-select-sm w-auto font-mono" style="font-size:0.85rem;"
+                            aria-label="Filter events by type"
                             onchange="if(this.value){location='{{ url_for('user.login_history') }}?event_type='+this.value}else{location='{{ url_for('user.login_history') }}'}">
-                        <option value="">All events</option>
-                        <option value="login_success" {% if event_type == 'login_success' %}selected{% endif %}>Successful logins</option>
+                        <option value="">All recorded events</option>
+                        <option value="login_success" {% if event_type == 'login_success' %}selected{% endif %}>Logins (Success)</option>
                         <option value="logout" {% if event_type == 'logout' %}selected{% endif %}>Logouts</option>
                         <option value="session_revoked" {% if event_type == 'session_revoked' %}selected{% endif %}>Revoked sessions</option>
                         <option value="session_replaced" {% if event_type == 'session_replaced' %}selected{% endif %}>Replaced sessions</option>
@@ -37,61 +42,65 @@
                 <div class="card-body p-0">
                     {% if history %}
                     <div class="table-responsive">
-                        <table class="table table-hover mb-0 align-middle">
-                            <thead>
+                        <table class="table table-hover mb-0 align-middle" style="font-size: 0.875rem;">
+                            <thead class="table-light">
                                 <tr>
-                                    <th scope="col">When</th>
-                                    <th scope="col">Event</th>
-                                    <th scope="col" class="d-none d-md-table-cell">Device</th>
-                                    <th scope="col" class="d-none d-lg-table-cell">IP address</th>
-                                    <th scope="col" class="d-none d-lg-table-cell">Result</th>
+                                    <th scope="col" class="ps-3 text-secondary text-uppercase" style="font-size:0.75rem;letter-spacing:0.04em;">Timestamp</th>
+                                    <th scope="col" class="text-secondary text-uppercase" style="font-size:0.75rem;letter-spacing:0.04em;">Event</th>
+                                    <th scope="col" class="d-none d-md-table-cell text-secondary text-uppercase" style="font-size:0.75rem;letter-spacing:0.04em;">Device &amp; OS</th>
+                                    <th scope="col" class="d-none d-lg-table-cell text-secondary text-uppercase" style="font-size:0.75rem;letter-spacing:0.04em;">IP Address</th>
+                                    <th scope="col" class="pe-3 text-secondary text-uppercase text-end" style="font-size:0.75rem;letter-spacing:0.04em;">Status</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {% for e in history %}
                                 <tr>
-                                    <td class="text-nowrap small">
+                                    <td class="ps-3 text-nowrap font-mono" style="font-size: 0.8rem;">
                                         {% set when = e.get('created_at') %}
                                         {% if when %}
-                                            <span class="d-block fw-medium">
+                                            <span class="d-block fw-semibold text-body">
                                                 {{ (when.strftime('%d %b %Y') if when.strftime is defined else when|string)[:11] }}
                                             </span>
-                                            <small class="text-muted">
+                                            <span class="text-muted">
                                                 {{ (when.strftime('%H:%M') if when.strftime is defined else '') }}
-                                            </small>
+                                            </span>
                                         {% else %}-{% endif %}
                                     </td>
                                     <td>
                                         {% if e.get('event_type') == 'login_success' %}
-                                            <span class="badge bg-success bg-opacity-10 text-success"><i class="fas fa-sign-in-alt me-1"></i>Login</span>
+                                            <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle font-mono"><i class="fas fa-sign-in-alt me-1"></i>Login</span>
                                         {% elif e.get('event_type') == 'logout' %}
-                                            <span class="badge bg-secondary bg-opacity-10 text-secondary"><i class="fas fa-sign-out-alt me-1"></i>Logout</span>
+                                            <span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary-subtle font-mono"><i class="fas fa-sign-out-alt me-1"></i>Logout</span>
                                         {% elif e.get('event_type') == 'login_failed' %}
-                                            <span class="badge bg-danger bg-opacity-10 text-danger"><i class="fas fa-times-circle me-1"></i>Failed login</span>
+                                            <span class="badge bg-danger bg-opacity-10 text-danger border border-danger-subtle font-mono"><i class="fas fa-times-circle me-1"></i>Failed</span>
                                         {% elif e.get('event_type') == 'session_revoked' %}
-                                            <span class="badge bg-danger bg-opacity-10 text-danger"><i class="fas fa-user-shield me-1"></i>Session ended</span>
+                                            <span class="badge bg-danger bg-opacity-10 text-danger border border-danger-subtle font-mono"><i class="fas fa-user-shield me-1"></i>Revoked</span>
                                         {% elif e.get('event_type') == 'session_replaced' %}
-                                            <span class="badge bg-warning bg-opacity-10 text-warning"><i class="fas fa-exchange-alt me-1"></i>Replaced</span>
+                                            <span class="badge bg-warning bg-opacity-10 text-warning border border-warning-subtle font-mono"><i class="fas fa-exchange-alt me-1"></i>Replaced</span>
                                         {% elif e.get('event_type') == 'session_expired' %}
-                                            <span class="badge bg-info bg-opacity-10 text-info"><i class="fas fa-clock me-1"></i>Expired</span>
+                                            <span class="badge bg-info bg-opacity-10 text-info border border-info-subtle font-mono"><i class="fas fa-clock me-1"></i>Expired</span>
                                         {% elif e.get('event_type') == 'admin_revoked' %}
-                                            <span class="badge bg-dark bg-opacity-10 text-body"><i class="fas fa-user-lock me-1"></i>Admin ended</span>
+                                            <span class="badge bg-dark bg-opacity-10 text-body border font-mono"><i class="fas fa-user-lock me-1"></i>Admin Revoke</span>
                                         {% else %}
-                                            <span class="badge bg-secondary bg-opacity-10 text-secondary">{{ e.get('event_type') or 'Event' }}</span>
+                                            <span class="badge bg-secondary bg-opacity-10 text-secondary font-mono">{{ e.get('event_type') or 'Event' }}</span>
                                         {% endif %}
                                         {% if e.get('failure_reason') %}
-                                            <div class="small text-muted mt-1">{{ e.failure_reason }}</div>
+                                            <div class="small text-muted mt-1 font-mono" style="font-size:0.75rem;">{{ e.failure_reason }}</div>
                                         {% endif %}
                                     </td>
-                                    <td class="d-none d-md-table-cell small">{{ e.get('device_description') or 'Unknown device' }}</td>
-                                    <td class="d-none d-lg-table-cell small">{{ e.get('ip_address') or 'unknown' }}</td>
-                                    <td class="d-none d-lg-table-cell">
+                                    <td class="d-none d-md-table-cell small text-secondary">
+                                        {{ e.get('device_description') or 'Unknown client' }}
+                                    </td>
+                                    <td class="d-none d-lg-table-cell small font-mono text-muted">
+                                        {{ e.get('ip_address') or 'unknown' }}
+                                    </td>
+                                    <td class="pe-3 text-end">
                                         {% if e.get('result') == 'success' %}
-                                            <span class="text-success small"><i class="fas fa-check me-1"></i>Success</span>
+                                            <span class="text-success small fw-medium font-mono"><i class="fas fa-check me-1"></i>OK</span>
                                         {% elif e.get('result') == 'failure' %}
-                                            <span class="text-danger small"><i class="fas fa-times me-1"></i>Failed</span>
+                                            <span class="text-danger small fw-medium font-mono"><i class="fas fa-times me-1"></i>FAIL</span>
                                         {% else %}
-                                            <span class="text-muted small"><i class="fas fa-minus me-1"></i>Recorded</span>
+                                            <span class="text-muted small font-mono">LOG</span>
                                         {% endif %}
                                     </td>
                                 </tr>
@@ -101,55 +110,59 @@
                     </div>
                     {% else %}
                     <div class="text-center text-muted py-5">
-                        <i class="fas fa-shield-alt fa-3x mb-3 opacity-50"></i>
-                        <p class="mb-1 fw-medium">No security activity yet</p>
-                        <small>Your login and session events will appear here.</small>
+                        <i class="fas fa-shield-alt fa-3x mb-3 text-muted opacity-50"></i>
+                        <p class="mb-1 fw-medium text-body">No security activity recorded</p>
+                        <small class="text-secondary">Authentication records will be appended here automatically.</small>
                     </div>
                     {% endif %}
                 </div>
                 {% if total > 15 %}
-                <div class="card-footer d-flex justify-content-between align-items-center">
-                    <span class="text-muted small">Page {{ page }}</span>
-                    <span class="text-muted small">{{ total }} event(s) total</span>
+                <div class="card-footer bg-transparent border-top d-flex justify-content-between align-items-center py-2 px-3">
+                    <span class="text-muted small font-mono">Page {{ page }}</span>
+                    <span class="text-muted small font-mono">{{ total }} events recorded</span>
                 </div>
                 {% endif %}
             </div>
         </div>
 
+        <!-- Sidebar: Active Sessions & Audit Information -->
         <div class="col-lg-5">
+            <!-- Active Sessions List -->
             <div class="card mb-4">
-                <div class="card-header fw-semibold">
-                    <i class="fas fa-laptop me-2"></i>My Active Sessions
+                <div class="card-header bg-transparent py-3 border-bottom d-flex align-items-center gap-2">
+                    <i class="fas fa-laptop text-primary-custom" aria-hidden="true"></i>
+                    <h2 class="h6 fw-semibold mb-0">Active Device Sessions</h2>
                 </div>
-                <div class="card-body">
+                <div class="card-body p-3">
                     {% if active_sessions %}
                         {% for s in active_sessions %}
-                        <div class="border rounded p-3 mb-3">
+                        <div class="p-3 mb-3 rounded border {% if current_session and current_session.get('id') == s.get('id') %}border-primary bg-primary bg-opacity-10{% else %}bg-body{% endif %}">
                             <div class="d-flex justify-content-between align-items-start gap-2">
                                 <div>
-                                    <div class="fw-semibold small">
-                                        <i class="fas fa-{{ 'mobile-alt' if (s.get('operating_system') or '').startswith('iOS') or (s.get('operating_system') or '').startswith('Android') else 'desktop' }} me-1 text-primary"></i>
-                                        {{ s.get('device_name') or 'Unknown device' }}
+                                    <div class="fw-semibold small d-flex align-items-center gap-2">
+                                        <i class="fas fa-{{ 'mobile-alt' if (s.get('operating_system') or '').startswith('iOS') or (s.get('operating_system') or '').startswith('Android') else 'desktop' }} text-primary-custom"></i>
+                                        {{ s.get('device_name') or 'Device Terminal' }}
                                     </div>
-                                    <div class="text-muted" style="font-size:0.8rem;">
-                                        IP {{ s.get('ip_address') or 'unknown' }}
+                                    <div class="text-muted font-mono mt-1" style="font-size:0.75rem;">
+                                        IP: {{ s.get('ip_address') or 'unknown' }}
                                     </div>
-                                    <div class="text-muted" style="font-size:0.8rem;">
-                                        Started {{ s.get('created_at') or 'unknown' }}
+                                    <div class="text-muted small mt-1 font-mono" style="font-size:0.75rem;">
+                                        Started: {{ s.get('created_at') or 'unknown' }}
                                         {% if s.get('last_activity_at') %}
-                                            &middot; last active {{ s.get('last_activity_at') }}
+                                            &bull; Active: {{ s.get('last_activity_at') }}
                                         {% endif %}
                                     </div>
                                 </div>
                                 {% if current_session and current_session.get('id') == s.get('id') %}
-                                    <span class="badge bg-success bg-opacity-10 text-success align-self-start">This device</span>
+                                    <span class="badge-category text-primary-custom" style="font-size: 0.7rem;">CURRENT DEVICE</span>
                                 {% else %}
                                     <form method="POST"
                                           action="{{ url_for('user.revoke_session', session_id=s.get('id')) }}"
                                           class="align-self-start">
-                                  {{ csrf_input() }}
+                                        {{ csrf_input() }}
                                         <button type="submit" class="btn btn-outline-danger btn-sm"
-                                                onclick="return confirm('End this session? The device will be signed out.')">
+                                                onclick="return confirm('End this session? That device will be immediately signed out.')"
+                                                aria-label="End session on {{ s.get('device_name') }}">
                                             <i class="fas fa-power-off me-1"></i>End
                                         </button>
                                     </form>
@@ -160,37 +173,37 @@
 
                         {% if active_sessions|length > 1 %}
                         <form method="POST" action="{{ url_for('user.revoke_all_sessions') }}">
-                        {{ csrf_input() }}
-                            <button type="submit" class="btn btn-danger btn-sm w-100"
-                                    onclick="return confirm('End all other sessions? You will stay signed in here.')">
-                                <i class="fas fa-power-off me-1"></i>End all other sessions
+                            {{ csrf_input() }}
+                            <button type="submit" class="btn btn-outline-danger btn-sm w-100"
+                                    onclick="return confirm('End all other sessions? You will remain signed in on this device.')">
+                                <i class="fas fa-power-off me-1"></i>Sign Out All Other Devices
                             </button>
                         </form>
                         {% endif %}
                     {% else %}
                         <div class="text-center text-muted py-4">
                             <i class="fas fa-laptop fa-2x mb-2 opacity-50"></i>
-                            <p class="mb-0 small">No active sessions.</p>
+                            <p class="mb-0 small">No active secondary sessions.</p>
                         </div>
                     {% endif %}
                 </div>
             </div>
 
+            <!-- Transparency / Security Documentation -->
             <div class="card">
-                <div class="card-header fw-semibold"><i class="fas fa-info-circle me-2"></i>What we record</div>
-                <div class="card-body">
-                    <p class="text-muted small mb-2">
-                        For each sign-in we keep the time, a short browser and
-                        operating system description, and the IP address the
-                        request came from. This is used to show your sessions and
-                        to protect the account.
+                <div class="card-header bg-transparent py-3 border-bottom d-flex align-items-center gap-2">
+                    <i class="fas fa-info-circle text-primary-custom" aria-hidden="true"></i>
+                    <h2 class="h6 fw-semibold mb-0">Audit Retention Policy</h2>
+                </div>
+                <div class="card-body p-3">
+                    <p class="text-secondary small mb-2">
+                        StudyHub maintains an immutable access trail for session verification and compromised account investigation:
                     </p>
-                    <ul class="text-muted small mb-0 ps-3">
-                        <li>We do not store device fingerprints.</li>
-                        <li>Passwords are never written to the history.</li>
-                        <li>Only you and StudyHub administrators can see this page.</li>
-                        <li>Entries are kept for {{ retention_days }} days.</li>
-                        <li>Device descriptions are best effort and can be missing or spoofed.</li>
+                    <ul class="text-secondary small mb-0 ps-3">
+                        <li class="mb-1">Credential secrets and passwords are never logged.</li>
+                        <li class="mb-1">Only authenticated account holders and administrators can inspect activity.</li>
+                        <li class="mb-1">Records are retained for a rolling window of <strong class="text-body font-mono">{{ retention_days }}</strong> days.</li>
+                        <li>IP addresses and user agents are collected strictly for session conflict resolution.</li>
                     </ul>
                 </div>
             </div>

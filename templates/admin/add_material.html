@@ -1,6 +1,7 @@
-{% extends "admin/base.html" %} {% block title %}Upload Material - Admin{%
-endblock %} {% block page_title %}Upload Material{% endblock %} {% block
-extra_js %}
+{% extends "admin/base.html" %}
+{% block title %}Upload Material - Admin StudyHub{% endblock %}
+{% block page_title %}Upload Document{% endblock %}
+{% block extra_js %}
 <script>
   document.addEventListener("DOMContentLoaded", function () {
     const fileInput = document.getElementById("file");
@@ -81,144 +82,116 @@ extra_js %}
     }
   });
 </script>
-{% endblock %} {% block content %}
-<div class="row justify-content-center">
+{% endblock %}
+{% block content %}
+<div class="row justify-content-center fade-in">
   <div class="col-lg-8">
-    <div class="card">
-      <div class="card-body">
-        <form
-          method="POST"
-          action="{{ url_for('admin.add_material') }}"
-          enctype="multipart/form-data"
-          novalidate
-        >
-                {{ csrf_input() }}
+    <div class="mb-3">
+      <a href="{{ url_for('admin.materials_list') }}" class="btn btn-sm btn-link text-secondary text-decoration-none p-0">
+        <i class="fas fa-arrow-left me-1" aria-hidden="true"></i>Back to Materials Library
+      </a>
+    </div>
+
+    <div class="card shadow-sm">
+      <div class="card-header bg-transparent py-3 border-bottom d-flex align-items-center gap-2">
+        <i class="fas fa-upload text-primary-custom" aria-hidden="true"></i>
+        <h1 class="h6 fw-semibold mb-0">Deposit Study Document</h1>
+      </div>
+      <div class="card-body p-4">
+        <form method="POST" action="{{ url_for('admin.add_material') }}" enctype="multipart/form-data" novalidate>
+          {{ csrf_input() }}
           <div class="mb-3">
-            <label for="title" class="form-label"
-              >Title <span class="text-danger">*</span></label
-            >
-            <input
-              type="text"
-              class="form-control"
-              id="title"
-              name="title"
-              required
-              autofocus
-            />
+            <label for="title" class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.03em;">
+              Document Title <span class="text-danger">*</span>
+            </label>
+            <input type="text" class="form-control" id="title" name="title" placeholder="e.g. Unit 3 Relational Normalization Notes" required autofocus />
           </div>
+
           <div class="mb-3">
-            <label for="description" class="form-label">Description</label>
-            <textarea
-              class="form-control"
-              id="description"
-              name="description"
-              rows="3"
-            ></textarea>
+            <label for="description" class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.03em;">
+              Document Summary
+            </label>
+            <textarea class="form-control" id="description" name="description" rows="3" placeholder="Summary of chapters, topics, or laboratory exercises..."></textarea>
           </div>
-          <div class="mb-3">
-            <label for="subject_id" class="form-label"
-              >Subject <span class="text-danger">*</span></label
-            >
-            <select
-              class="form-select"
-              id="subject_id"
-              name="subject_id"
-              required
-            >
-              <option value="">Select Subject</option>
-              {% for s in all_subjects %}
-              <option value="{{ s.id }}">{{ s.name }}</option>
-              {% endfor %}
-            </select>
+
+          <div class="row g-3 mb-3">
+            <div class="col-md-6">
+              <label for="subject_id" class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.03em;">
+                Course Subject <span class="text-danger">*</span>
+              </label>
+              <select class="form-select font-mono" id="subject_id" name="subject_id" required>
+                <option value="">Select Subject</option>
+                {% for s in all_subjects %}
+                <option value="{{ s.id }}">{{ s.name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label for="category_id" class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.03em;">
+                Material Classification <span class="text-danger">*</span>
+              </label>
+              <select class="form-select font-mono" id="category_id" name="category_id" required>
+                <option value="">Select Category</option>
+                {% for c in all_categories %}
+                <option value="{{ c.id }}">{{ c.name }}</option>
+                {% endfor %}
+              </select>
+            </div>
           </div>
-          <div class="mb-3">
-            <label for="category_id" class="form-label"
-              >Category <span class="text-danger">*</span></label
-            >
-            <select
-              class="form-select"
-              id="category_id"
-              name="category_id"
-              required
-            >
-              <option value="">Select Category</option>
-              {% for c in all_categories %}
-              <option value="{{ c.id }}">{{ c.name }}</option>
-              {% endfor %}
-            </select>
-          </div>
-          <div class="mb-3">
-            <label class="form-label"
-              >Upload File <span class="text-danger">*</span></label
-            >
+
+          <!-- File Upload Inset -->
+          <div class="mb-4 p-3 border rounded bg-body">
+            <label class="form-label text-secondary small fw-semibold text-uppercase d-block mb-2" style="letter-spacing:0.03em;">
+              File Payload <span class="text-danger">*</span>
+            </label>
             <div class="d-flex gap-2 mb-2">
-              <input
-                type="file"
-                class="form-control"
-                id="file"
-                name="file"
-                required
-              />
-              <input
-                type="file"
-                class="form-control"
-                id="folder"
-                name="folder"
-                webkitdirectory
-                directory
-                style="display: none"
-              />
+              <input type="file" class="form-control" id="file" name="file" required />
+              <input type="file" class="form-control" id="folder" name="folder" webkitdirectory directory style="display: none" />
             </div>
             <button type="button" class="btn btn-outline-secondary btn-sm" id="toggleFolderBtn">
-              <i class="fas fa-folder me-1"></i>Upload Folder Instead
+              <i class="fas fa-folder me-1" aria-hidden="true"></i>Upload Folder Instead
             </button>
-            <div id="fileName" class="mt-2 fw-semibold"></div>
-            <div id="fileSize" class="small text-muted"></div>
+            <div id="fileName" class="mt-2 fw-semibold font-mono small text-body"></div>
+            <div id="fileSize" class="small text-muted font-mono"></div>
             <div id="uploadProgress" class="mt-2" style="display: none">
-              <div class="progress-bar-custom">
-                <div
-                  class="progress-fill bg-primary"
-                  id="progressBar"
-                  style="width: 0%"
-                ></div>
+              <div class="progress" style="height: 6px; background-color: var(--border-color);">
+                <div class="progress-bar bg-primary" id="progressBar" role="progressbar" style="width: 0%"></div>
               </div>
             </div>
-            <div class="form-text">
-              <strong>Allowed file types:</strong> PDF, DOC, DOCX, PPT, PPTX,
-              ZIP, TXT, Video files (MP4, WEBM, etc.)
-            </div>
-            <div class="form-text text-warning mt-1">
-              <i class="fas fa-info-circle me-1"></i>Folder upload: each valid file will be saved as a separate material entry.
+            <div class="form-text small mt-2">
+              <strong>Supported formats:</strong> PDF, DOC, DOCX, PPT, PPTX, ZIP, TXT, MP4, WEBM.
             </div>
           </div>
-          <div class="mb-3 form-check form-switch">
-            <input
-              class="form-check-input"
-              type="checkbox"
-              id="is_featured"
-              name="is_featured"
-              value="1"
-            />
-            <label class="form-check-label" for="is_featured"
-              >Featured Material</label
-            >
+
+          <div class="row g-3 mb-4">
+            <div class="col-md-6">
+              <div class="p-3 border rounded h-100 d-flex align-items-center">
+                <div class="form-check form-switch mb-0">
+                  <input class="form-check-input" type="checkbox" id="is_featured" name="is_featured" value="1" />
+                  <label class="form-check-label fw-semibold text-body ms-2" for="is_featured">
+                    Mark as Featured Document
+                  </label>
+                </div>
+              </div>
+            </div>
+            <div class="col-md-6">
+              <div class="p-3 border rounded h-100">
+                <label for="is_active" class="form-label text-secondary small fw-semibold text-uppercase mb-1" style="letter-spacing:0.03em;">Publication Status</label>
+                <select class="form-select font-mono" id="is_active" name="is_active">
+                  <option value="1" selected>Active (Available to Scholars)</option>
+                  <option value="0">Draft / Inactive (Hidden)</option>
+                </select>
+              </div>
+            </div>
           </div>
-          <div class="mb-3">
-            <label for="is_active" class="form-label">Status</label>
-            <select class="form-select" id="is_active" name="is_active">
-              <option value="1" selected>Active</option>
-              <option value="0">Inactive</option>
-            </select>
-          </div>
-          <div class="d-flex gap-2">
+
+          <div class="d-flex gap-2 pt-2 border-top">
             <button type="submit" class="btn btn-primary">
-              <i class="fas fa-upload me-2"></i>Upload Material
+              <i class="fas fa-upload me-2" aria-hidden="true"></i>Upload Material
             </button>
-            <a
-              href="{{ url_for('admin.materials_list') }}"
-              class="btn btn-outline-secondary"
-              >Cancel</a
-            >
+            <a href="{{ url_for('admin.materials_list') }}" class="btn btn-outline-secondary">
+              Cancel
+            </a>
           </div>
         </form>
       </div>

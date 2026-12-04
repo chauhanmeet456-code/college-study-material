@@ -1,0 +1,141 @@
+{
+  "db": {
+    "primary_db": {
+      "path": "instance\\college_study.sqlite",
+      "exists": true,
+      "size": 491520,
+      "integrity": [
+        [
+          "ok"
+        ]
+      ],
+      "tables": [
+        "admin_audit_log",
+        "admins",
+        "announcements",
+        "categories",
+        "contact_messages",
+        "datetime_test",
+        "failed_login_attempts",
+        "favorites",
+        "guest_downloads",
+        "guest_views",
+        "login_history",
+        "materials",
+        "notification_queue_test",
+        "pending_notifications",
+        "settings",
+        "sqlite_sequence",
+        "subjects",
+        "user_notifications",
+        "user_oauth_accounts",
+        "user_sessions",
+        "users"
+      ],
+      "counts": {
+        "admin_audit_log": 883,
+        "admins": 1,
+        "announcements": 0,
+        "categories": 8,
+        "contact_messages": 49,
+        "datetime_test": 0,
+        "failed_login_attempts": 235,
+        "favorites": 0,
+        "guest_downloads": 5,
+        "guest_views": 56,
+        "login_history": 115,
+        "materials": 6,
+        "notification_queue_test": 0,
+        "pending_notifications": 15,
+        "settings": 11,
+        "sqlite_sequence": 17,
+        "subjects": 6,
+        "user_notifications": 4,
+        "user_oauth_accounts": 0,
+        "user_sessions": 14,
+        "users": 8
+      }
+    },
+    "bak_db": {
+      "path": "instance\\college_study.sqlite.bak",
+      "exists": true,
+      "size": 196608
+    },
+    "local_db": {
+      "path": "instance\\studyhub-local.sqlite",
+      "exists": true,
+      "size": 487424
+    }
+  },
+  "uploads": {
+    "exists": true,
+    "total_files": 15,
+    "total_bytes": 2901388,
+    "categories": {
+      ".": {
+        "file_count": 0,
+        "files": []
+      },
+      "assignments": {
+        "file_count": 6,
+        "files": [
+          "2dbf9ad8946b4472896db5ae241aefeb.pdf",
+          "58a2288e958a42dbae4cd73b419b0ab3.pdf",
+          "639db582fbd84639b9855d1aa32148ba.pdf",
+          "73c586bee49847f481dbef700cb6cda8.pdf",
+          "cc5da7580bad4dcc8e36ea693a78a104.pdf",
+          "e93860f7b26446a88928e8989eec8c5f.pdf"
+        ]
+      },
+      "books": {
+        "file_count": 1,
+        "files": [
+          ".gitkeep"
+        ]
+      },
+      "important_questions": {
+        "file_count": 1,
+        "files": [
+          ".gitkeep"
+        ]
+      },
+      "notes": {
+        "file_count": 1,
+        "files": [
+          ".gitkeep"
+        ]
+      },
+      "other": {
+        "file_count": 1,
+        "files": [
+          ".gitkeep"
+        ]
+      },
+      "practicals": {
+        "file_count": 1,
+        "files": [
+          "22725e77f8d04c63bbaec308c0939eff.pdf"
+        ]
+      },
+      "profiles": {
+        "file_count": 2,
+        "files": [
+          "53d4423711ae4ea6beaea3eb7442d846.jpg",
+          "e39eebd563464194b403cf890ebbbdb2.jpeg"
+        ]
+      },
+      "question_papers": {
+        "file_count": 1,
+        "files": [
+          ".gitkeep"
+        ]
+      },
+      "syllabus": {
+        "file_count": 1,
+        "files": [
+          ".gitkeep"
+        ]
+      }
+    }
+  }
+}

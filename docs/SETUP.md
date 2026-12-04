@@ -35,12 +35,15 @@ pip install -r requirements.txt
 ### Database Options
 | Variable | Purpose | Notes |
 |---|---|---|
-| `DATABASE_URL` | PostgreSQL connection string | If set, takes priority over SQLite |
+| `DATABASE_BACKEND` | Explicit database engine | Set to `sqlite` for local dev; `postgresql` for Postgres |
 | `USE_SQLITE` | Force SQLite mode | `true` for local dev |
+| `SQLITE_DB` | SQLite database file | Default: `instance/college_study.sqlite` |
+| `DATABASE_URL` | PostgreSQL connection string | Production database on Render (requires `ALLOW_RENDER_DATABASE=true`) |
+| `DEV_DATABASE_URL` | Local PostgreSQL connection string | Development PostgreSQL URL (requires loopback or `ALLOW_REMOTE_DATABASE=true`) |
 
-**Priority**: `DATABASE_URL` (PostgreSQL) → `USE_SQLITE=true` (SQLite) → MySQL fallback
+**Priority**: `DATABASE_BACKEND=sqlite` / `USE_SQLITE=true` (Local SQLite) → Local `DEV_DATABASE_URL` (PostgreSQL) → Production `DATABASE_URL` (Render only) → MySQL fallback
 
-**Detailed database setup**: See [DATABASE_SETUP.md](DATABASE_SETUP.md)
+**Detailed database setup and recovery**: See [DATABASE_SETUP.md](DATABASE_SETUP.md)
 
 ### Email (OTP) Configuration
 | Variable | Purpose | Default |

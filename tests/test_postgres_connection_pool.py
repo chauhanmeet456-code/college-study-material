@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import psycopg
+from flask import Flask, g
 
 import utils.database as database
 from config import Config
@@ -154,6 +155,48 @@ def test_idle_connection_is_health_checked_after_interval(monkeypatch):
 
     assert result is connection
     assert connection.queries == ['SELECT 1']
+
+
+def test_pool_metrics_measure_creation_reuse_health_check_and_reset(monkeypatch):
+    database_url = 'postgresql://test@localhost/studyhub'
+    pool = database.PostgreSQLConnectionPool(database_url=database_url)
+    connection = FakePostgresConnection()
+    monkeypatch.setattr(
+        database.psycopg,
+        'connect',
+        lambda url, **kwargs: connection,
+    )
+    app = Flask(__name__)
+
+    with app.test_request_context('/'):
+        checked_out = pool.get()
+        assert checked_out is connection
+        pool.put(checked_out)
+
+        connection._studyhub_last_used = (
+            time.time() - database._POOL_HEALTHCHECK_INTERVAL_SECONDS - 1
+        )
+        checked_out = pool.get()
+        assert checked_out is connection
+        connection.execute('SELECT application query')
+        pool.put(checked_out)
+
+        metrics = g.database_metrics
+
+    assert metrics['pool_checkout_count'] == 2
+    assert metrics['pool_checkout_success_count'] == 2
+    assert metrics['connection_create_count'] == 1
+    assert metrics['connection_create_success_count'] == 1
+    assert metrics['connection_reuse_count'] == 1
+    assert metrics['health_check_count'] == 1
+    assert metrics['health_check_success_count'] == 1
+    assert metrics['connection_reset_count'] >= 4
+    assert metrics['connection_rollback_count'] == 2
+    assert metrics['pool_checkout_ms'] >= 0
+    assert metrics['connection_create_ms'] >= 0
+    assert metrics['health_check_ms'] >= 0
+    assert metrics['connection_reset_ms'] >= 0
+    assert metrics['connection_rollback_ms'] >= 0
 
 
 def test_explicit_url_pool_uses_target_url_without_touching_application_pool(

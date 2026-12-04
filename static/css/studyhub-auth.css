@@ -1,0 +1,533 @@
+/* StudyHub - Academic Library Theme: Authentication Stylesheet */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap');
+
+:root {
+    --primary: #1e3a8a;
+    --primary-dark: #172554;
+    --primary-light: #eff6ff;
+    --primary-border: rgba(30, 58, 138, 0.15);
+    --bg-body: #fcfbf9;
+    --bg-card: #ffffff;
+    --bg-navbar: #ffffff;
+    --text-primary: #1c1917;
+    --text-secondary: #57534e;
+    --text-muted: #857f77;
+    --border-color: #e7e2d9;
+    --border-subtle: #f0ebe1;
+    --shadow-sm: 0 1px 2px rgba(28, 25, 23, 0.04);
+    --shadow-md: 0 4px 16px -2px rgba(28, 25, 23, 0.06), 0 2px 6px -1px rgba(28, 25, 23, 0.04);
+    --radius: 0.5rem;
+    --radius-lg: 0.75rem;
+}
+
+body.dark-mode {
+    --primary: #3b82f6;
+    --primary-dark: #2563eb;
+    --primary-light: #1e293b;
+    --primary-border: rgba(59, 130, 246, 0.25);
+    --bg-body: #0d1117;
+    --bg-card: #161b22;
+    --bg-navbar: #161b22;
+    --text-primary: #f0f6fc;
+    --text-secondary: #8b949e;
+    --text-muted: #6e7681;
+    --border-color: #30363d;
+    --border-subtle: #21262d;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-md: 0 4px 16px -2px rgba(0, 0, 0, 0.4), 0 2px 6px -1px rgba(0, 0, 0, 0.3);
+}
+
+* {
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    box-sizing: border-box;
+}
+
+.font-serif {
+    font-family: 'Newsreader', 'Source Serif Pro', Georgia, serif !important;
+}
+
+.font-mono {
+    font-family: 'JetBrains Mono', SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+}
+
+body {
+    background-color: var(--bg-body);
+    color: var(--text-primary);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    transition: background-color 0.25s ease, color 0.25s ease;
+    margin: 0;
+}
+
+/* Auth Navbar */
+.auth-navbar {
+    background-color: var(--bg-navbar);
+    border-bottom: 1px solid var(--border-color);
+    box-shadow: var(--shadow-sm);
+    padding: 0.85rem 0;
+    transition: background-color 0.25s ease, border-color 0.25s ease;
+}
+
+.auth-navbar .navbar-brand {
+    font-weight: 700;
+    color: var(--primary) !important;
+    font-size: 1.25rem;
+    letter-spacing: -0.02em;
+    display: inline-flex;
+    align-items: center;
+    text-decoration: none;
+}
+
+.auth-navbar .navbar-brand i {
+    margin-right: 0.5rem;
+    font-size: 1.15rem;
+}
+
+/* Auth Container & Card */
+.auth-container {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2.5rem 1rem;
+}
+
+.auth-card {
+    background-color: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-md);
+    width: 100%;
+    max-width: 440px;
+    padding: 2.5rem 2.25rem;
+    transition: background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.auth-card-wide {
+    max-width: 500px;
+}
+
+/* Header */
+.auth-card .auth-header {
+    text-align: center;
+    margin-bottom: 1.75rem;
+}
+
+.auth-icon-badge {
+    width: 54px;
+    height: 54px;
+    margin: 0 auto 1.1rem;
+    border-radius: 50%;
+    background-color: var(--primary-light);
+    border: 1px solid var(--primary-border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--primary);
+    font-size: 1.35rem;
+    transition: all 0.25s ease;
+}
+
+.auth-card .auth-header h2 {
+    font-family: 'Newsreader', Georgia, serif;
+    font-weight: 500;
+    font-size: 1.85rem;
+    letter-spacing: -0.02em;
+    color: var(--text-primary);
+    margin-bottom: 0.35rem;
+}
+
+.auth-card .auth-header p {
+    color: var(--text-secondary);
+    margin-bottom: 0;
+    font-size: 0.9rem;
+    line-height: 1.45;
+}
+
+/* Form Controls */
+.form-label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-secondary);
+    margin-bottom: 0.4rem;
+}
+
+.input-group {
+    border-radius: var(--radius);
+    transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.input-group-text {
+    background-color: var(--bg-body);
+    border: 1px solid var(--border-color);
+    border-right: none;
+    color: var(--text-muted);
+    font-size: 0.9rem;
+    padding: 0.65rem 0.85rem;
+    border-top-left-radius: var(--radius);
+    border-bottom-left-radius: var(--radius);
+    transition: all 0.2s ease;
+}
+
+.form-control {
+    background-color: var(--bg-card);
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
+    padding: 0.65rem 0.9rem;
+    border-radius: var(--radius);
+    font-size: 0.925rem;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+}
+
+.input-group .form-control {
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+}
+
+.form-control:focus {
+    background-color: var(--bg-card);
+    border-color: var(--primary);
+    color: var(--text-primary);
+    box-shadow: 0 0 0 3px var(--primary-border);
+    outline: none;
+}
+
+.input-group:focus-within .input-group-text {
+    border-color: var(--primary);
+    color: var(--primary);
+}
+
+.form-control::placeholder {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+}
+
+/* Password Toggle */
+.password-field {
+    position: relative;
+}
+
+.password-toggle {
+    position: absolute;
+    right: 0.75rem;
+    top: 50%;
+    transform: translateY(-50%);
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    z-index: 10;
+    padding: 0.25rem 0.4rem;
+    font-size: 0.9rem;
+    transition: color 0.2s ease;
+}
+
+.password-toggle:hover {
+    color: var(--text-primary);
+}
+
+/* Password Strength Bar */
+.password-strength {
+    height: 4px;
+    background-color: var(--border-color);
+    border-radius: 2px;
+    margin-top: 0.5rem;
+    overflow: hidden;
+}
+
+.password-strength-bar {
+    height: 100%;
+    width: 0;
+    transition: width 0.3s ease, background-color 0.3s ease;
+    border-radius: 2px;
+}
+
+.strength-weak { width: 33%; background-color: #dc2626; }
+.strength-medium { width: 66%; background-color: #d97706; }
+.strength-strong { width: 100%; background-color: #059669; }
+
+/* Buttons */
+.btn-auth {
+    padding: 0.75rem 1rem;
+    font-weight: 600;
+    border-radius: var(--radius);
+    font-size: 0.95rem;
+    width: 100%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s ease;
+    cursor: pointer;
+}
+
+.btn-primary-auth {
+    background-color: var(--primary);
+    border: 1px solid var(--primary);
+    color: #ffffff;
+}
+
+.btn-primary-auth:hover {
+    background-color: var(--primary-dark);
+    border-color: var(--primary-dark);
+    color: #ffffff;
+    box-shadow: var(--shadow-sm);
+}
+
+.btn-primary-auth:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+}
+
+/* Session Conflict Banner */
+.session-conflict {
+    background-color: rgba(217, 119, 6, 0.08);
+    border: 1px solid rgba(217, 119, 6, 0.25);
+    border-radius: var(--radius);
+    padding: 1.1rem;
+}
+
+.conflict-session-card {
+    background-color: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    padding: 0.85rem;
+}
+
+/* OTP Section */
+.otp-section {
+    display: none;
+}
+
+.otp-section.active {
+    display: block;
+    animation: authFadeIn 0.25s ease-out;
+}
+
+@keyframes authFadeIn {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* Auth Footer */
+.auth-footer {
+    text-align: center;
+    margin-top: 1.5rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--border-color);
+}
+
+.auth-footer p {
+    color: var(--text-secondary);
+    margin-bottom: 0.35rem;
+    font-size: 0.875rem;
+}
+
+.auth-footer a {
+    color: var(--primary);
+    text-decoration: none;
+    font-weight: 600;
+}
+
+.auth-footer a:hover {
+    text-decoration: underline;
+}
+
+/* Dark Mode Toggle */
+.dark-mode-toggle {
+    background: none;
+    border: 1px solid var(--border-color);
+    color: var(--text-secondary);
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    font-size: 0.9rem;
+}
+
+.dark-mode-toggle:hover {
+    background-color: var(--primary-light);
+    color: var(--primary);
+    border-color: var(--primary);
+}
+
+/* Page Footer */
+footer.auth-page-footer {
+    background-color: var(--bg-card);
+    border-top: 1px solid var(--border-color);
+    padding: 1.25rem 0;
+    transition: all 0.25s ease;
+}
+
+footer.auth-page-footer p {
+    color: var(--text-secondary);
+    margin-bottom: 0;
+    font-size: 0.85rem;
+}
+
+/* Flash Alerts */
+.flash-container {
+    position: fixed;
+    top: 75px;
+    right: 20px;
+    z-index: 1055;
+    max-width: 400px;
+}
+
+.flash-container .alert {
+    border-radius: var(--radius);
+    border: 1px solid var(--border-color);
+    box-shadow: var(--shadow-md);
+    font-weight: 500;
+    font-size: 0.9rem;
+}
+
+/* Loading Overlay */
+.loading-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    background-color: rgba(13, 17, 23, 0.75);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 2000;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+    backdrop-filter: blur(2px);
+}
+
+.loading-overlay.visible {
+    display: flex;
+    opacity: 1;
+}
+
+.loading-content {
+    text-align: center;
+    color: #ffffff;
+}
+
+.loading-spinner {
+    width: 2.75rem;
+    height: 2.75rem;
+    border: 3px solid rgba(255, 255, 255, 0.25);
+    border-top-color: var(--primary);
+    border-radius: 50%;
+    animation: authSpin 0.8s linear infinite;
+    margin: 0 auto;
+}
+
+@keyframes authSpin {
+    to { transform: rotate(360deg); }
+}
+
+.loading-message {
+    margin-top: 1rem;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 1.25rem;
+    font-weight: 500;
+}
+
+.loading-subtext {
+    margin-top: 0.35rem;
+    font-size: 0.85rem;
+    opacity: 0.8;
+}
+
+/* Floating Toast Notifications System */
+.flash-container {
+    position: fixed;
+    top: 1.25rem;
+    right: 1.25rem;
+    z-index: 2050;
+    max-width: 420px;
+    width: calc(100% - 2.5rem);
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    pointer-events: none;
+}
+
+.flash-container .alert,
+.flash-container .toast-item {
+    pointer-events: auto;
+    margin-bottom: 0;
+    border-radius: var(--radius, 10px);
+    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.15), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+    border: 1px solid var(--border-color, rgba(15, 23, 42, 0.08));
+    padding: 0.9rem 1.15rem;
+    font-size: 0.88rem;
+    line-height: 1.45;
+    background: var(--bg-card, #ffffff);
+    color: var(--text-primary, #0f172a);
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    position: relative;
+    animation: toastSlideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    transition: opacity 0.3s ease, transform 0.3s ease;
+}
+
+.flash-container .alert.alert-success {
+    border-left: 4px solid #16a34a;
+}
+.flash-container .alert.alert-danger {
+    border-left: 4px solid #dc2626;
+}
+.flash-container .alert.alert-warning {
+    border-left: 4px solid #d97706;
+}
+.flash-container .alert.alert-info {
+    border-left: 4px solid #0284c7;
+}
+
+.flash-container .alert .btn-close {
+    position: static;
+    margin-left: auto;
+    padding: 0.25rem;
+    opacity: 0.6;
+    flex-shrink: 0;
+}
+.flash-container .alert .btn-close:hover {
+    opacity: 1;
+}
+
+body.dark-mode .flash-container .alert,
+[data-bs-theme="dark"] .flash-container .alert {
+    background: #111722;
+    color: #f8fafc;
+    border-color: rgba(255, 255, 255, 0.12);
+    box-shadow: 0 12px 30px -5px rgba(0, 0, 0, 0.5);
+}
+
+@keyframes toastSlideIn {
+    from {
+        opacity: 0;
+        transform: translateY(-12px) scale(0.97);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@media (max-width: 576px) {
+    .auth-card {
+        padding: 2rem 1.4rem;
+    }
+    .flash-container {
+        top: 1rem;
+        right: 0.75rem;
+        left: 0.75rem;
+        max-width: none;
+        width: auto;
+    }
+}

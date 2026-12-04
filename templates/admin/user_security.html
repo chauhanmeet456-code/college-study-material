@@ -1,133 +1,151 @@
-{% extends "admin/base.html" %} {% block title %}User Security - Admin{%
-endblock %} {% block page_title %}User Security{% endblock %} {% block content %}
-<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
+{% extends "admin/base.html" %}
+{% block title %}Security &amp; Sessions - Admin StudyHub{% endblock %}
+{% block page_title %}Security Telemetry{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4 pb-2 border-bottom">
   <div>
-    <h4 class="fw-bold mb-0">Login History &amp; Sessions</h4>
-    <p class="text-muted mb-0">
-      Review sign-in activity and manage active student sessions.
-    </p>
+    <div class="d-inline-flex align-items-center gap-2 mb-1">
+      <span class="badge-category"><i class="fas fa-shield-alt me-1" aria-hidden="true"></i>SECURITY</span>
+      <span class="text-muted small font-mono">Authentication Monitor</span>
+    </div>
+    <h1 class="font-serif fw-normal mb-1" style="font-size: 2rem;">Security &amp; Sessions</h1>
+    <p class="text-secondary small mb-0">Review real-time authentication events, login telemetry, and active student sessions.</p>
   </div>
   <div class="d-flex gap-2 flex-wrap">
-    <a href="{{ url_for('admin.failed_attempts') }}" class="btn btn-outline-danger btn-sm">
-      <i class="fas fa-ban me-1"></i>Failed Attempts
+    <a href="{{ url_for('admin.failed_attempts') }}" class="btn btn-outline-danger btn-sm d-inline-flex align-items-center">
+      <i class="fas fa-ban me-1" aria-hidden="true"></i>Failed Attempts
     </a>
-    <a href="{{ url_for('admin.admin_audit_log') }}" class="btn btn-outline-secondary btn-sm">
-      <i class="fas fa-clipboard-list me-1"></i>Audit Log
+    <a href="{{ url_for('admin.admin_audit_log') }}" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center">
+      <i class="fas fa-clipboard-list me-1" aria-hidden="true"></i>Audit Log
     </a>
   </div>
 </div>
 
-<div class="card mb-3">
-  <div class="card-body">
+<!-- Telemetry Filter Card -->
+<div class="card mb-4">
+  <div class="card-body p-3">
     <form method="GET" action="{{ url_for('admin.user_security') }}" class="row g-2 align-items-end">
       <div class="col-sm-6 col-md-3">
-        <label class="form-label small fw-semibold text-muted">Search</label>
-        <input type="text" name="search" class="form-control" placeholder="Name, email or IP"
-               value="{{ search }}" />
+        <label class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.04em;">Search Logs</label>
+        <div class="input-group">
+          <span class="input-group-text"><i class="fas fa-search" aria-hidden="true"></i></span>
+          <input type="text" name="search" class="form-control" placeholder="Name, email, or IP..." value="{{ search }}" />
+        </div>
       </div>
       <div class="col-sm-6 col-md-2">
-        <label class="form-label small fw-semibold text-muted">Event</label>
-        <select name="event_type" class="form-select">
-          <option value="">All</option>
-          <option value="login_success" {% if event_type == 'login_success' %}selected{% endif %}>Login success</option>
+        <label class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.04em;">Event Type</label>
+        <select name="event_type" class="form-select font-mono" style="font-size:0.85rem;">
+          <option value="">All Events</option>
+          <option value="login_success" {% if event_type == 'login_success' %}selected{% endif %}>Login Success</option>
           <option value="logout" {% if event_type == 'logout' %}selected{% endif %}>Logout</option>
-          <option value="login_failed" {% if event_type == 'login_failed' %}selected{% endif %}>Failed login</option>
-          <option value="session_revoked" {% if event_type == 'session_revoked' %}selected{% endif %}>Revoked</option>
-          <option value="session_replaced" {% if event_type == 'session_replaced' %}selected{% endif %}>Replaced</option>
-          <option value="session_expired" {% if event_type == 'session_expired' %}selected{% endif %}>Expired</option>
-          <option value="admin_revoked" {% if event_type == 'admin_revoked' %}selected{% endif %}>Admin ended</option>
+          <option value="login_failed" {% if event_type == 'login_failed' %}selected{% endif %}>Failed Login</option>
+          <option value="session_revoked" {% if event_type == 'session_revoked' %}selected{% endif %}>Session Revoked</option>
+          <option value="session_replaced" {% if event_type == 'session_replaced' %}selected{% endif %}>Session Replaced</option>
+          <option value="session_expired" {% if event_type == 'session_expired' %}selected{% endif %}>Session Expired</option>
+          <option value="admin_revoked" {% if event_type == 'admin_revoked' %}selected{% endif %}>Admin Ended</option>
         </select>
       </div>
       <div class="col-sm-6 col-md-2">
-        <label class="form-label small fw-semibold text-muted">Result</label>
-        <select name="status" class="form-select">
-          <option value="">All</option>
+        <label class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.04em;">Result</label>
+        <select name="status" class="form-select font-mono" style="font-size:0.85rem;">
+          <option value="">All Results</option>
           <option value="success" {% if status == 'success' %}selected{% endif %}>Success</option>
           <option value="failure" {% if status == 'failure' %}selected{% endif %}>Failure</option>
           <option value="info" {% if status == 'info' %}selected{% endif %}>Info</option>
         </select>
       </div>
       <div class="col-sm-6 col-md-2">
-        <label class="form-label small fw-semibold text-muted">From</label>
-        <input type="date" name="date_from" class="form-control" value="{{ date_from or '' }}" />
+        <label class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.04em;">From Date</label>
+        <input type="date" name="date_from" class="form-control font-mono" style="font-size:0.85rem;" value="{{ date_from or '' }}" />
       </div>
       <div class="col-sm-6 col-md-2">
-        <label class="form-label small fw-semibold text-muted">To</label>
-        <input type="date" name="date_to" class="form-control" value="{{ date_to or '' }}" />
+        <label class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.04em;">To Date</label>
+        <input type="date" name="date_to" class="form-control font-mono" style="font-size:0.85rem;" value="{{ date_to or '' }}" />
       </div>
       <div class="col-md-1">
-        <button type="submit" class="btn btn-primary w-100">
-          <i class="fas fa-search"></i>
+        <button type="submit" class="btn btn-primary w-100" title="Apply filter">
+          <i class="fas fa-filter" aria-hidden="true"></i>
         </button>
       </div>
     </form>
   </div>
 </div>
 
-<div class="row g-3">
+<div class="row g-4">
+  <!-- Events Column -->
   <div class="col-xl-8">
-    <div class="card">
-      <div class="card-header d-flex justify-content-between align-items-center">
-        <span class="fw-semibold"><i class="fas fa-history me-2"></i>Login History</span>
-        <span class="text-muted small">{{ total }} event(s)</span>
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between align-items-center py-3">
+        <div class="d-flex align-items-center gap-2">
+          <i class="fas fa-history text-secondary" aria-hidden="true"></i>
+          <span class="fw-semibold">Authentication Ledger</span>
+        </div>
+        <span class="badge bg-secondary bg-opacity-10 text-secondary font-mono">{{ total }} event(s)</span>
       </div>
       <div class="table-responsive">
-        <table class="table table-hover mb-0">
+        <table class="table table-hover mb-0 align-middle">
           <thead>
             <tr>
-              <th>When</th>
-              <th>User</th>
-              <th>Event</th>
-              <th class="d-none d-lg-table-cell">Device</th>
-              <th class="d-none d-lg-table-cell">IP</th>
+              <th scope="col" class="ps-3">Timestamp</th>
+              <th scope="col">Scholar</th>
+              <th scope="col">Event</th>
+              <th scope="col" class="d-none d-lg-table-cell">Client Device</th>
+              <th scope="col" class="d-none d-lg-table-cell pe-3">IP Address</th>
             </tr>
           </thead>
           <tbody>
             {% if history %}
             {% for e in history %}
             <tr>
-              <td class="text-nowrap small">{{ e.get('created_at')|default('unknown') }}</td>
+              <td class="ps-3 text-nowrap small font-mono text-secondary">
+                {{ e.get('created_at')|default('—') }}
+              </td>
               <td class="small">
                 {% if e.get('user_id') %}
-                <a href="{{ url_for('admin.user_login_history', user_id=e.user_id) }}" class="fw-semibold">
-                  {{ e.get('user_name') or e.get('user_email') or e.user_id }}
+                <a href="{{ url_for('admin.user_login_history', user_id=e.user_id) }}" class="fw-medium text-decoration-none">
+                  {{ e.get('user_name') or e.get('user_email') or ('User #' ~ e.user_id) }}
                 </a>
                 {% else %}
-                <span class="text-muted">Unknown user</span>
+                <span class="text-muted">Anonymous / Guest</span>
                 {% endif %}
               </td>
               <td>
                 {% set ev = e.get('event_type') %}
                 {% if ev == 'login_success' %}
-                <span class="badge bg-success bg-opacity-10 text-success">Login</span>
+                <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25"><i class="fas fa-check-circle me-1" aria-hidden="true"></i>Login</span>
                 {% elif ev == 'logout' %}
-                <span class="badge bg-secondary bg-opacity-10 text-secondary">Logout</span>
+                <span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25"><i class="fas fa-sign-out-alt me-1" aria-hidden="true"></i>Logout</span>
                 {% elif ev == 'login_failed' %}
-                <span class="badge bg-danger bg-opacity-10 text-danger">Failed</span>
+                <span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25"><i class="fas fa-times-circle me-1" aria-hidden="true"></i>Failed</span>
                 {% elif ev == 'session_revoked' %}
-                <span class="badge bg-danger bg-opacity-10 text-danger">Revoked</span>
+                <span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25">Revoked</span>
                 {% elif ev == 'session_replaced' %}
-                <span class="badge bg-warning bg-opacity-10 text-warning">Replaced</span>
+                <span class="badge bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25">Replaced</span>
                 {% elif ev == 'session_expired' %}
-                <span class="badge bg-info bg-opacity-10 text-info">Expired</span>
+                <span class="badge bg-info bg-opacity-10 text-info border border-info border-opacity-25">Expired</span>
                 {% elif ev == 'admin_revoked' %}
-                <span class="badge bg-dark bg-opacity-10 text-body">Admin ended</span>
+                <span class="badge bg-dark bg-opacity-10 text-body border">Admin Ended</span>
                 {% else %}
-                <span class="badge bg-secondary bg-opacity-10 text-secondary">{{ ev or 'Event' }}</span>
+                <span class="badge bg-secondary bg-opacity-10 text-secondary border">{{ ev or 'Event' }}</span>
                 {% endif %}
                 {% if e.get('failure_reason') %}
-                <div class="small text-muted mt-1">{{ e.failure_reason }}</div>
+                <div class="small text-danger mt-1 font-mono" style="font-size:0.75rem;">{{ e.failure_reason }}</div>
                 {% endif %}
               </td>
-              <td class="d-none d-lg-table-cell small">{{ e.get('device_description') or 'Unknown' }}</td>
-              <td class="d-none d-lg-table-cell small">{{ e.get('ip_address') or 'unknown' }}</td>
+              <td class="d-none d-lg-table-cell small text-secondary">
+                {{ e.get('device_description') or 'Unknown Device' }}
+              </td>
+              <td class="d-none d-lg-table-cell pe-3 small font-mono text-secondary">
+                {{ e.get('ip_address') or '—' }}
+              </td>
             </tr>
             {% endfor %}
             {% else %}
             <tr>
               <td colspan="5" class="text-center text-muted py-5">
-                <i class="fas fa-shield-alt fa-2x mb-2 d-block"></i>
-                No login history recorded yet.
+                <i class="fas fa-shield-alt fa-2x mb-2 d-block text-secondary opacity-50" aria-hidden="true"></i>
+                <p class="mb-0">No login telemetry recorded matching the selected filter criteria.</p>
               </td>
             </tr>
             {% endif %}
@@ -135,72 +153,83 @@ endblock %} {% block page_title %}User Security{% endblock %} {% block content %
         </table>
       </div>
       {% if total > 20 %}
-      <div class="card-footer text-muted small">Page {{ page }} &middot; {{ total }} event(s)</div>
+      <div class="card-footer py-2 text-muted small font-mono d-flex justify-content-between align-items-center">
+        <span>Page {{ page }}</span>
+        <span>{{ total }} total recorded events</span>
+      </div>
       {% endif %}
     </div>
   </div>
 
+  <!-- Active Sessions Column -->
   <div class="col-xl-4">
-    <div class="card">
-      <div class="card-header d-flex justify-content-between align-items-center">
-        <span class="fw-semibold"><i class="fas fa-laptop me-2"></i>Active Sessions</span>
-        <span class="text-muted small">{{ session_total }}</span>
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between align-items-center py-3">
+        <div class="d-flex align-items-center gap-2">
+          <i class="fas fa-laptop text-secondary" aria-hidden="true"></i>
+          <span class="fw-semibold">Active Sessions</span>
+        </div>
+        <span class="badge bg-primary bg-opacity-10 text-primary font-mono">{{ session_total }}</span>
       </div>
       {% if sessions %}
       <div class="list-group list-group-flush">
         {% for s in sessions %}
-        <div class="list-group-item d-flex justify-content-between align-items-start gap-2">
-          <div class="flex-grow-1">
-            <div class="fw-semibold small">
-              {{ s.get('device_name')|default('Unknown device') }}
+        <div class="list-group-item p-3">
+          <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+            <div>
+              <div class="fw-semibold small d-flex align-items-center gap-1">
+                <i class="fas fa-desktop text-primary me-1" aria-hidden="true"></i>
+                {{ s.get('device_name')|default('Desktop Browser') }}
+              </div>
+              <div class="small mt-1">
+                {% if s.get('user_id') %}
+                <a href="{{ url_for('admin.user_login_history', user_id=s.user_id) }}" class="fw-medium text-decoration-none">
+                  {{ s.get('name') or s.get('email') or ('Scholar #' ~ s.user_id) }}
+                </a>
+                {% else %}
+                <span class="text-muted">Unknown Scholar</span>
+                {% endif %}
+              </div>
             </div>
-            <div class="text-muted" style="font-size: 0.78rem">
-              {% if s.get('user_id') %}
-              <a href="{{ url_for('admin.user_login_history', user_id=s.user_id) }}">
-                {{ s.get('name') or s.get('email') or ('User #' ~ s.user_id) }}
-              </a>
-              {% else %}
-              Unknown user
-              {% endif %}
+            {% if s.get('user_id') %}
+            <div class="d-flex gap-1" role="group">
+              <form method="POST"
+                    action="{{ url_for('admin.revoke_user_session', user_id=s.user_id, session_id=s.id) }}"
+                    onsubmit="return confirm('Terminate this specific session? The user will be signed out on this device.');">
+                {{ csrf_input() }}
+                <button type="submit" class="btn btn-outline-secondary btn-sm px-2 py-1" title="Terminate session">
+                  <i class="fas fa-times me-1" aria-hidden="true"></i>End
+                </button>
+              </form>
+              <form method="POST"
+                    action="{{ url_for('admin.revoke_all_user_sessions', user_id=s.user_id) }}"
+                    onsubmit="return confirm('Terminate all active sessions for this scholar?');">
+                {{ csrf_input() }}
+                <button type="submit" class="btn btn-outline-danger btn-sm px-2 py-1" title="Terminate all sessions">
+                  <i class="fas fa-power-off" aria-hidden="true"></i>
+                </button>
+              </form>
             </div>
-            <div class="text-muted" style="font-size: 0.78rem">
-              IP {{ s.get('ip_address') or 'unknown' }}
-            </div>
-            <div class="text-muted" style="font-size: 0.78rem">
-              Last active {{ s.get('last_activity_at')|default('unknown') }}
-            </div>
+            {% endif %}
           </div>
-          {% if s.get('user_id') %}
-          <div class="btn-group btn-group-sm" role="group">
-            <form method="POST"
-                  action="{{ url_for('admin.revoke_all_user_sessions', user_id=s.user_id) }}"
-                  onsubmit="return confirm('End all active sessions for this user?');">
-            {{ csrf_input() }}
-              <button type="submit" class="btn btn-outline-danger" title="End all sessions for this user">
-                <i class="fas fa-power-off"></i> <span class="d-none d-sm-inline">End all</span>
-              </button>
-            </form>
-            <form method="POST"
-                  action="{{ url_for('admin.revoke_user_session', user_id=s.user_id, session_id=s.id) }}"
-                  onsubmit="return confirm('End this session? The user will be signed out on that device.');">
-            {{ csrf_input() }}
-              <button type="submit" class="btn btn-outline-secondary" title="End this session">
-                <i class="fas fa-xmark"></i> <span class="d-none d-sm-inline">End</span>
-              </button>
-            </form>
+          <div class="d-flex justify-content-between text-secondary font-mono" style="font-size:0.75rem;">
+            <span><i class="fas fa-network-wired me-1" aria-hidden="true"></i>IP: {{ s.get('ip_address') or 'unknown' }}</span>
+            <span><i class="fas fa-clock me-1" aria-hidden="true"></i>Active: {{ s.get('last_activity_at')|default('—') }}</span>
           </div>
-          {% endif %}
         </div>
         {% endfor %}
       </div>
       {% else %}
       <div class="card-body text-center text-muted py-5">
-        <i class="fas fa-laptop fa-2x mb-2"></i>
-        <p class="mb-0 small">No active sessions right now.</p>
+        <i class="fas fa-laptop fa-2x mb-2 text-secondary opacity-50" aria-hidden="true"></i>
+        <p class="mb-0 small">No active scholar sessions found.</p>
       </div>
       {% endif %}
       {% if session_total > 20 %}
-      <div class="card-footer text-muted small">Page {{ session_page }} &middot; {{ session_total }} session(s)</div>
+      <div class="card-footer py-2 text-muted small font-mono d-flex justify-content-between align-items-center">
+        <span>Page {{ session_page }}</span>
+        <span>{{ session_total }} active sessions</span>
+      </div>
       {% endif %}
     </div>
   </div>

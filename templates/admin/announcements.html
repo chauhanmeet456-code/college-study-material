@@ -1,184 +1,170 @@
-{% extends "admin/base.html" %} {% block title %}Announcements - Admin{% endblock %} {% block page_title %}Announcements{% endblock %} {% block content %}
-<div
-  class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4"
->
+{% extends "admin/base.html" %}
+{% block title %}Announcements - Admin StudyHub{% endblock %}
+{% block page_title %}Announcements{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4 pb-2 border-bottom">
   <div>
-    <h4 class="fw-bold mb-0">All Announcements</h4>
-    <p class="text-muted mb-0">Manage website announcements.</p>
+    <div class="d-inline-flex align-items-center gap-2 mb-1">
+      <span class="badge-category"><i class="fas fa-bullhorn me-1" aria-hidden="true"></i>BROADCASTS</span>
+      <span class="text-muted small font-mono">Student Notices</span>
+    </div>
+    <h1 class="font-serif fw-normal mb-1" style="font-size: 2rem;">Institutional Notices</h1>
+    <p class="text-secondary small mb-0">Publish banners, exam schedules, and curriculum updates for scholars.</p>
   </div>
 </div>
 
-<div class="card mb-3">
-  <div class="card-body">
-    <form
-      method="GET"
-      action="{{ url_for('admin.announcements_list') }}"
-      class="row g-2 align-items-end"
-    >
-      <div class="col-sm-6 col-md-4">
-        <label class="form-label small fw-semibold text-muted">Search</label>
-        <input
-          type="text"
-          name="search"
-          class="form-control"
-          placeholder="Search announcements..."
-          value="{{ search }}"
-        />
+<!-- Filter Bar -->
+<div class="card mb-4">
+  <div class="card-body p-3">
+    <form method="GET" action="{{ url_for('admin.announcements_list') }}" class="row g-2 align-items-end">
+      <div class="col-sm-6 col-md-5">
+        <label class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.04em;">Search Notices</label>
+        <div class="input-group">
+          <span class="input-group-text"><i class="fas fa-search" aria-hidden="true"></i></span>
+          <input type="text" name="search" class="form-control" placeholder="Search by title or text..." value="{{ search }}" />
+        </div>
       </div>
       <div class="col-sm-4 col-md-3">
-        <label class="form-label small fw-semibold text-muted">Status</label>
-        <select name="status" class="form-select">
-          <option value="all" {% if status == 'all' %}selected{% endif %}>All</option>
-          <option value="active" {% if status == 'active' %}selected{% endif %}>Active</option>
-          <option value="inactive" {% if status == 'inactive' %}selected{% endif %}>Inactive</option>
+        <label class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.04em;">Publication State</label>
+        <select name="status" class="form-select font-mono" style="font-size:0.85rem;">
+          <option value="all" {% if status == 'all' %}selected{% endif %}>All Notices</option>
+          <option value="active" {% if status == 'active' %}selected{% endif %}>Published Only</option>
+          <option value="inactive" {% if status == 'inactive' %}selected{% endif %}>Drafts / Hidden</option>
         </select>
       </div>
-      <div class="col-sm-2 col-md-2">
-        <button type="submit" class="btn btn-primary w-100">
-          <i class="fas fa-search"></i>
-        </button>
+      <div class="col-sm-6 col-md-2">
+        <button type="submit" class="btn btn-primary w-100">Filter</button>
       </div>
-      <div class="col-sm-2 col-md-1">
-        <a
-          href="{{ url_for('admin.announcements_list') }}"
-          class="btn btn-outline-secondary w-100"
-          >Reset</a
-        >
+      <div class="col-sm-6 col-md-2">
+        <a href="{{ url_for('admin.announcements_list') }}" class="btn btn-outline-secondary w-100">Reset</a>
       </div>
     </form>
   </div>
 </div>
 
-<div class="row mb-4">
+<div class="row g-4 mb-4">
+  <!-- Create Announcement Form -->
   <div class="col-lg-4">
-    <div class="card">
-      <div class="card-body">
-        <h6 class="fw-semibold mb-3">Add New Announcement</h6>
-        <form
-          method="POST"
-          action="{{ url_for('admin.add_announcement') }}"
-          novalidate
-        >
-                {{ csrf_input() }}
+    <div class="card shadow-sm h-100">
+      <div class="card-header bg-transparent py-3 border-bottom d-flex align-items-center gap-2">
+        <i class="fas fa-plus-circle text-primary-custom" aria-hidden="true"></i>
+        <h2 class="h6 fw-semibold mb-0">Draft New Broadcast</h2>
+      </div>
+      <div class="card-body p-4">
+        <form method="POST" action="{{ url_for('admin.add_announcement') }}" novalidate>
+          {{ csrf_input() }}
           <div class="mb-3">
-            <label for="ann_title" class="form-label"
-              >Title <span class="text-danger">*</span></label
-            >
-            <input
-              type="text"
-              class="form-control"
-              id="ann_title"
-              name="title"
-              maxlength="255"
-              required
-              autofocus
-            />
+            <label for="ann_title" class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.03em;">
+              Notice Heading <span class="text-danger">*</span>
+            </label>
+            <input type="text" class="form-control" id="ann_title" name="title" maxlength="255" placeholder="e.g. End Semester Exam Timetable Released" required autofocus />
           </div>
+
           <div class="mb-3">
-            <label for="ann_desc" class="form-label">Description</label>
-            <textarea
-              class="form-control"
-              id="ann_desc"
-              name="description"
-              rows="2"
-              maxlength="5000"
-            ></textarea>
+            <label for="ann_desc" class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.03em;">
+              Body Content
+            </label>
+            <textarea class="form-control" id="ann_desc" name="description" rows="3" maxlength="5000" placeholder="Full notice text or guidance..."></textarea>
           </div>
+
           <div class="mb-3">
-            <label for="ann_link" class="form-label">Optional link</label>
-            <input type="text" class="form-control" id="ann_link" name="link"
-                   maxlength="500" placeholder="https://... or /local-path">
+            <label for="ann_link" class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.03em;">
+              Destination Link (Optional)
+            </label>
+            <input type="text" class="form-control font-mono small" id="ann_link" name="link" maxlength="500" placeholder="https://... or /subjects">
           </div>
+
           <div class="mb-3">
-            <label for="ann_audience" class="form-label">Audience</label>
-            <select class="form-select" id="ann_audience" name="audience">
-              <option value="active" selected>Active users</option>
+            <label for="ann_audience" class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.03em;">
+              Recipient Audience
+            </label>
+            <select class="form-select font-mono" id="ann_audience" name="audience">
+              <option value="active" selected>Active scholars only</option>
               <option value="all">All non-deleted accounts</option>
             </select>
           </div>
-          <div class="mb-3 form-check form-switch">
-            <input
-              class="form-check-input"
-              type="checkbox"
-              id="ann_active"
-              name="is_active"
-              value="1"
-              checked
-            />
-            <label class="form-check-label" for="ann_active">Publish now</label>
+
+          <div class="mb-4 form-check form-switch p-2 border rounded bg-body">
+            <input class="form-check-input ms-0 me-2" type="checkbox" id="ann_active_new" name="is_active" value="1" checked />
+            <label class="form-check-label fw-semibold text-body" for="ann_active_new">
+              Publish Notice Live
+            </label>
           </div>
+
           <button type="submit" class="btn btn-primary w-100">
-            <i class="fas fa-plus me-2"></i>Add Announcement
+            <i class="fas fa-paper-plane me-1" aria-hidden="true"></i>Broadcast Announcement
           </button>
         </form>
       </div>
     </div>
   </div>
+
+  <!-- Announcements Table -->
   <div class="col-lg-8">
-    <div class="card h-100">
+    <div class="card shadow-sm h-100">
+      <div class="card-header bg-transparent py-3 border-bottom d-flex align-items-center gap-2">
+        <i class="fas fa-list text-primary-custom" aria-hidden="true"></i>
+        <h2 class="h6 fw-semibold mb-0">Dispatched Announcements</h2>
+      </div>
       <div class="table-responsive">
-        <table class="table table-hover mb-0">
+        <table class="table table-hover mb-0 align-middle">
           <thead>
             <tr>
-              <th>Title</th>
-              <th class="d-none d-md-table-cell">Description</th>
-              <th>Date</th>
-              <th>Status</th>
-              <th>Actions</th>
+              <th scope="col" class="ps-3">Announcement</th>
+              <th scope="col">Audience</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="pe-3 text-end">Actions</th>
             </tr>
           </thead>
           <tbody>
-            {% if announcements %} {% for ann in announcements %}
+            {% if announcements %}
+            {% for ann in announcements %}
             <tr>
-              <td class="fw-semibold">{{ ann.title }}</td>
-              <td class="d-none d-md-table-cell text-muted">
-                {{ ann.description|truncate(60) if ann.description else '-' }}
-              </td>
-              <td>{{ ann.published_at|default(ann.created_at, true)|default('N/A') }}</td>
-              <td>
-                {% if ann.is_active %}
-                <span class="badge bg-success bg-opacity-10 text-success"
-                  >Published</span
-                >
-                {% else %}
-                <span class="badge bg-danger bg-opacity-10 text-danger"
-                  >Archived</span
-                >
+              <td class="ps-3">
+                <span class="fw-semibold text-body d-block">{{ ann.title }}</span>
+                {% if ann.description %}
+                <small class="text-secondary">{{ ann.description|truncate(70) }}</small>
+                {% endif %}
+                {% if ann.link %}
+                <div class="font-mono mt-1" style="font-size:0.75rem;">
+                  <a href="{{ ann.link }}" class="text-primary-custom text-decoration-none" target="_blank">
+                    <i class="fas fa-link me-1" aria-hidden="true"></i>{{ ann.link }}
+                  </a>
+                </div>
                 {% endif %}
               </td>
               <td>
-                <div class="d-flex gap-1">
-                  <button
-                    type="button"
-                    class="btn btn-sm btn-outline-primary"
-                    data-bs-toggle="modal"
-                    data-bs-target="#editAnnModal{{ ann.id }}"
-                    title="Edit"
-                  >
-                    <i class="fas fa-edit"></i>
+                <span class="badge bg-light text-dark border font-mono" style="font-size:0.725rem;">
+                  {{ 'Active Users' if ann.audience == 'active' else 'All Accounts' }}
+                </span>
+              </td>
+              <td>
+                {% if ann.is_active %}
+                <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle font-mono" style="font-size:0.725rem;">Published</span>
+                {% else %}
+                <span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary-subtle font-mono" style="font-size:0.725rem;">Draft</span>
+                {% endif %}
+              </td>
+              <td class="pe-3 text-end">
+                <div class="d-inline-flex gap-1">
+                  <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editAnnModal{{ ann.id }}" title="Edit Announcement" aria-label="Edit {{ ann.title }}">
+                    <i class="fas fa-edit" aria-hidden="true"></i>
                   </button>
-                  <form
-                    method="POST"
-                    action="{{ url_for('admin.delete_announcement', announcement_id=ann.id) }}"
-                    onsubmit="return confirm('Are you sure?');"
-                  >
-                {{ csrf_input() }}
-                    <button
-                      type="submit"
-                      class="btn btn-sm btn-outline-danger"
-                      title="Delete"
-                    >
-                      <i class="fas fa-trash"></i>
+                  <form method="POST" action="{{ url_for('admin.delete_announcement', announcement_id=ann.id) }}" onsubmit="return confirm('Are you sure you want to delete this announcement?');" class="d-inline">
+                    {{ csrf_input() }}
+                    <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete Announcement" aria-label="Delete {{ ann.title }}">
+                      <i class="fas fa-trash" aria-hidden="true"></i>
                     </button>
                   </form>
                 </div>
               </td>
             </tr>
-            {% endfor %} {% else %}
+            {% endfor %}
+            {% else %}
             <tr>
-              <td colspan="5" class="text-center py-5 text-muted">
-                <i class="fas fa-inbox fa-2x mb-2 d-block"></i>
-                No announcements found.
+              <td colspan="4" class="text-center py-5 text-muted">
+                <i class="fas fa-bullhorn fa-2x mb-2 d-block text-muted opacity-50"></i>
+                No announcements recorded.
               </td>
             </tr>
             {% endif %}
@@ -189,87 +175,63 @@
   </div>
 </div>
 
-{% if announcements %} {% for ann in announcements %}
-<div
-  class="modal fade"
-  id="editAnnModal{{ ann.id }}"
-  tabindex="-1"
-  aria-hidden="true"
->
-  <div class="modal-dialog">
+<!-- Edit Announcement Modals -->
+{% if announcements %}
+{% for ann in announcements %}
+<div class="modal fade" id="editAnnModal{{ ann.id }}" tabindex="-1" aria-labelledby="editAnnModalLabel{{ ann.id }}" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title">Edit Announcement</h5>
-        <button
-          type="button"
-          class="btn-close"
-          data-bs-dismiss="modal"
-          aria-label="Close"
-        ></button>
+      <div class="modal-header border-bottom">
+        <h3 class="modal-title h6 fw-semibold" id="editAnnModalLabel{{ ann.id }}">
+          <i class="fas fa-edit text-primary-custom me-2" aria-hidden="true"></i>Edit Announcement
+        </h3>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
-      <form
-        method="POST"
-        action="{{ url_for('admin.edit_announcement', announcement_id=ann.id) }}"
-      >
-                {{ csrf_input() }}
-        <div class="modal-body">
+      <form method="POST" action="{{ url_for('admin.edit_announcement', announcement_id=ann.id) }}" novalidate>
+        {{ csrf_input() }}
+        <div class="modal-body p-4">
           <div class="mb-3">
-            <label class="form-label"
-              >Title <span class="text-danger">*</span></label
-            >
-            <input
-              type="text"
-              class="form-control"
-              name="title"
-              value="{{ ann.title }}"
-              maxlength="255"
-              required
-            />
+            <label class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.03em;">
+              Title <span class="text-danger">*</span>
+            </label>
+            <input type="text" class="form-control" name="title" value="{{ ann.title }}" maxlength="255" required />
           </div>
           <div class="mb-3">
-            <label class="form-label">Description</label>
-            <textarea class="form-control" name="description" rows="2" maxlength="5000">
-{{ ann.description }}</textarea
-            >
+            <label class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.03em;">
+              Description
+            </label>
+            <textarea class="form-control" name="description" rows="3" maxlength="5000">{{ ann.description }}</textarea>
           </div>
           <div class="mb-3">
-            <label class="form-label">Optional link</label>
-            <input type="text" class="form-control" name="link" maxlength="500"
-                   value="{{ ann.link or '' }}" placeholder="https://... or /local-path">
+            <label class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.03em;">
+              Optional Link
+            </label>
+            <input type="text" class="form-control font-mono small" name="link" maxlength="500" value="{{ ann.link or '' }}" placeholder="https://... or /local-path">
           </div>
           <div class="mb-3">
-            <label class="form-label">Audience</label>
-            <select class="form-select" name="audience">
+            <label class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.03em;">
+              Audience
+            </label>
+            <select class="form-select font-mono" name="audience">
               <option value="active" {% if ann.audience != 'all' %}selected{% endif %}>Active users</option>
               <option value="all" {% if ann.audience == 'all' %}selected{% endif %}>All non-deleted accounts</option>
             </select>
           </div>
-          <div class="mb-3 form-check form-switch">
-            <input
-              class="form-check-input"
-              type="checkbox"
-              id="ann_active_{{ ann.id }}"
-              name="is_active"
-              value="1"
-              {% if ann.is_active %}checked{% endif %}
-            />
-            <label class="form-check-label" for="ann_active_{{ ann.id }}"
-              >Published</label
-            >
+          <div class="form-check form-switch p-2 border rounded bg-body">
+            <input class="form-check-input ms-0 me-2" type="checkbox" id="ann_active_{{ ann.id }}" name="is_active" value="1" {% if ann.is_active %}checked{% endif %} />
+            <label class="form-check-label fw-semibold text-body" for="ann_active_{{ ann.id }}">
+              Published Live
+            </label>
           </div>
         </div>
-        <div class="modal-footer">
-          <button
-            type="button"
-            class="btn btn-outline-secondary"
-            data-bs-dismiss="modal"
-          >
-            Close
-          </button>
+        <div class="modal-footer border-top">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
           <button type="submit" class="btn btn-primary">Save Changes</button>
         </div>
       </form>
     </div>
   </div>
 </div>
-{% endfor %} {% endif %} {% endblock %}
+{% endfor %}
+{% endif %}
+{% endblock %}

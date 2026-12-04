@@ -130,8 +130,10 @@ class Material:
             conn.close()
 
     @staticmethod
-    def get_featured(limit=6):
-        conn = get_connection()
+    def get_featured(limit=6, conn=None):
+        owns_connection = conn is None
+        if owns_connection:
+            conn = get_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)
@@ -151,11 +153,14 @@ class Material:
             return cursor.fetchall()
         finally:
             close_cursor(cursor)
-            conn.close()
+            if owns_connection:
+                conn.close()
 
     @staticmethod
-    def get_latest(limit=6):
-        conn = get_connection()
+    def get_latest(limit=6, conn=None):
+        owns_connection = conn is None
+        if owns_connection:
+            conn = get_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)
@@ -175,7 +180,33 @@ class Material:
             return cursor.fetchall()
         finally:
             close_cursor(cursor)
-            conn.close()
+            if owns_connection:
+                conn.close()
+
+    @staticmethod
+    def get_homepage_counts(conn=None):
+        owns_connection = conn is None
+        if owns_connection:
+            conn = get_connection()
+        cursor = None
+        try:
+            cursor = get_cursor(conn)
+            cursor.execute("""
+                SELECT
+                    COUNT(CASE WHEN m.is_active = 1 THEN 1 END)
+                        AS total_materials,
+                    COUNT(CASE WHEN m.is_active = 1 AND c.name = 'Notes'
+                        THEN 1 END) AS total_notes,
+                    (SELECT COUNT(*) FROM users WHERE is_active = 1)
+                        AS total_students
+                FROM materials m
+                LEFT JOIN categories c ON c.id = m.category_id
+            """)
+            return cursor.fetchone() or {}
+        finally:
+            close_cursor(cursor)
+            if owns_connection:
+                conn.close()
 
     @staticmethod
     def get_popular(limit=6):
@@ -258,29 +289,36 @@ class Material:
             conn.close()
 
     @staticmethod
-    def get_by_category_name(category_name, page=1, per_page=12):
+    def get_by_category_name(category_name, page=1, per_page=12, subject_id=None):
         conn = get_connection()
         cursor = None
         try:
             offset = (page - 1) * per_page
+            where = ["c.name = ?", "m.is_active = 1"]
+            params = [category_name]
+            if subject_id:
+                where.append("m.subject_id = ?")
+                params.append(subject_id)
+            where_clause = "WHERE " + " AND ".join(where)
+
             cursor = get_cursor(conn)
-            cursor.execute("""
+            cursor.execute(f"""
                 SELECT m.*, s.name as subject_name, s.code as subject_code,
                        c.name as category_name
                 FROM materials m
                 JOIN subjects s ON m.subject_id = s.id
                 JOIN categories c ON m.category_id = c.id
-                WHERE c.name = ? AND m.is_active = 1
+                {where_clause}
                 ORDER BY m.uploaded_at DESC
                 LIMIT ? OFFSET ?
-            """, (category_name, per_page, offset))
+            """, params + [per_page, offset])
             materials = cursor.fetchall()
-            cursor.execute("""
+            cursor.execute(f"""
                 SELECT COUNT(*) AS total
                 FROM materials m
                 JOIN categories c ON m.category_id = c.id
-                WHERE c.name = ? AND m.is_active = 1
-            """, (category_name,))
+                {where_clause}
+            """, params)
             total = cursor.fetchone()['total']
             return materials, total
         finally:

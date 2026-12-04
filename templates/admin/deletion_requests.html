@@ -1,91 +1,76 @@
-{% extends "admin/base.html" %} {% block title %}Deletion Requests - Admin{%
-endblock %} {% block page_title %}Account Deletion Requests{% endblock %} {%
-block content %}
-<div
-  class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4"
->
+{% extends "admin/base.html" %}
+{% block title %}Account Deletion Requests - Admin StudyHub{% endblock %}
+{% block page_title %}Deletion Requests{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4 pb-2 border-bottom">
   <div>
-    <h4 class="fw-bold mb-0">Account Deletion Requests</h4>
-    <p class="text-muted mb-0">Users who requested to delete their accounts.</p>
+    <div class="d-inline-flex align-items-center gap-2 mb-1">
+      <span class="badge-category"><i class="fas fa-exclamation-triangle me-1" aria-hidden="true"></i>COMPLIANCE</span>
+      <span class="text-muted small font-mono">Student Requests</span>
+    </div>
+    <h1 class="font-serif fw-normal mb-1" style="font-size: 2rem;">Account Deletion Requests</h1>
+    <p class="text-secondary small mb-0">Scholars who have formally submitted requests to deactivate and erase their platform records.</p>
   </div>
-  <a href="{{ url_for('admin.users_list') }}" class="btn btn-outline-secondary">
-    <i class="fas fa-arrow-left me-2"></i>Back to Users
+  <a href="{{ url_for('admin.users_list') }}" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center">
+    <i class="fas fa-arrow-left me-2" aria-hidden="true"></i>Back to Scholar Directory
   </a>
 </div>
 
 <div class="card">
   <div class="table-responsive">
-    <table class="table table-hover mb-0">
+    <table class="table table-hover mb-0 align-middle">
       <thead>
         <tr>
-          <th>Name</th>
-          <th>Email</th>
-          <th>Requested At</th>
-          <th>Actions</th>
+          <th scope="col" class="ps-3">Scholar Name</th>
+          <th scope="col">Institutional Email</th>
+          <th scope="col">Request Timestamp</th>
+          <th scope="col" class="pe-3 text-end">Review Actions</th>
         </tr>
       </thead>
       <tbody>
-        {% if users %} {% for user in users %}
+        {% if users %}
+        {% for user in users %}
         <tr>
-          <td>
+          <td class="ps-3">
             <div class="d-flex align-items-center gap-2">
-              {% if user.profile_image and user.profile_image != 'default.png'
-              %}
-              <img
-                src="{{ url_for('static', filename='uploads/' + user.profile_image) }}"
-                class="rounded-circle"
-                style="width: 36px; height: 36px; object-fit: cover"
-              />
+              {% if user.profile_image and user.profile_image != 'default.png' %}
+              <img src="{{ url_for('static', filename='uploads/' + user.profile_image) }}" class="rounded-circle border" style="width: 34px; height: 34px; object-fit: cover" alt="" />
               {% else %}
-              <div
-                class="avatar-circle bg-primary text-white d-flex align-items-center justify-content-center"
-                style="
-                  width: 36px;
-                  height: 36px;
-                  border-radius: 50%;
-                  font-weight: 600;
-                  font-size: 0.9rem;
-                "
-              >
+              <div class="rounded-circle bg-warning bg-opacity-10 text-dark border border-warning border-opacity-25 d-flex align-items-center justify-content-center font-serif fw-bold" style="width: 34px; height: 34px; font-size: 0.9rem;">
                 {{ user.name[0]|upper }}
               </div>
               {% endif %}
-              <span class="fw-semibold">{{ user.name }}</span>
+              <span class="fw-medium">{{ user.name }}</span>
             </div>
           </td>
-          <td>{{ user.email }}</td>
-          <td>{{ user.deletion_requested_at|default('N/A') }}</td>
-          <td>
-            <div class="d-flex gap-1">
-              <form
-                method="POST"
-                action="{{ url_for('admin.delete_user', user_id=user.id) }}"
-                onsubmit="return confirm('Permanently delete this user and all their data?');"
-              >
+          <td class="small font-mono text-secondary">{{ user.email }}</td>
+          <td class="small font-mono text-secondary">{{ user.deletion_requested_at|default('—') }}</td>
+          <td class="pe-3 text-end">
+            <div class="d-inline-flex gap-2">
+              <form method="POST" action="{{ url_for('admin.activate_user', user_id=user.id) }}" class="d-inline">
                 {{ csrf_input() }}
-                <input type="hidden" name="next" value="{{ request.url }}">
-                <button
-                  type="submit"
-                  class="btn btn-sm btn-outline-danger"
-                  title="Delete Permanently"
-                >
-                  <i class="fas fa-trash"></i> Delete
+                <button type="submit" class="btn btn-sm btn-outline-success d-inline-flex align-items-center" title="Keep Account Active">
+                  <i class="fas fa-check me-1" aria-hidden="true"></i>Retain Account
                 </button>
               </form>
-              <form method="POST" action="{{ url_for('admin.activate_user', user_id=user.id) }}">
+              <form method="POST" action="{{ url_for('admin.delete_user', user_id=user.id) }}" class="d-inline"
+                    onsubmit="return confirm('Permanently erase this scholar account and all associated telemetry? This cannot be undone.');">
                 {{ csrf_input() }}
-                <button type="submit" class="btn btn-sm btn-outline-success" title="Keep Account Active">
-                  <i class="fas fa-check"></i> Keep
+                <input type="hidden" name="next" value="{{ request.url }}">
+                <button type="submit" class="btn btn-sm btn-outline-danger d-inline-flex align-items-center" title="Execute Permanent Deletion">
+                  <i class="fas fa-trash-alt me-1" aria-hidden="true"></i>Confirm Purge
                 </button>
               </form>
             </div>
           </td>
         </tr>
-        {% endfor %} {% else %}
+        {% endfor %}
+        {% else %}
         <tr>
           <td colspan="4" class="text-center py-5 text-muted">
-            <i class="fas fa-check-circle fa-2x mb-2 d-block"></i>
-            No pending deletion requests.
+            <i class="fas fa-check-circle fa-2x mb-2 d-block text-success opacity-75" aria-hidden="true"></i>
+            <p class="mb-0">No pending account deletion requests found.</p>
           </td>
         </tr>
         {% endif %}

@@ -1,94 +1,76 @@
-{% extends "admin/base.html" %} {% block title %}Message Detail - Admin{%
-endblock %} {% block page_title %}Message Detail{% endblock %} {% block content
-%}
+{% extends "admin/base.html" %}
+{% block title %}{{ message.subject }} - Inquiry - Admin StudyHub{% endblock %}
+{% block page_title %}Inquiry Detail{% endblock %}
+
+{% block content %}
 <div class="row justify-content-center">
-  <div class="col-lg-8">
-    <div class="card">
-      <div class="card-body">
-        <div class="d-flex justify-content-between align-items-start mb-4">
-          <div>
-            <h4 class="fw-bold mb-1">{{ message.subject }}</h4>
-            <p class="text-muted mb-0">
-              From: {{ message.name }} ({{ message.email }})
-            </p>
+  <div class="col-lg-9 col-xl-8">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4 pb-2 border-bottom">
+      <div>
+        <div class="d-inline-flex align-items-center gap-2 mb-1">
+          <span class="badge-category"><i class="fas fa-envelope-open-text me-1" aria-hidden="true"></i>COMMUNICATIONS</span>
+          <span class="text-muted small font-mono">Inquiry #{{ message.id }}</span>
+        </div>
+        <h1 class="font-serif fw-normal mb-1" style="font-size: 1.85rem;">{{ message.subject }}</h1>
+        <p class="text-secondary small mb-0">From {{ message.name }} &lt;{{ message.email }}&gt;</p>
+      </div>
+      <div class="d-flex gap-2">
+        <a href="{{ url_for('admin.messages_list') }}" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center">
+          <i class="fas fa-arrow-left me-1" aria-hidden="true"></i>All Messages
+        </a>
+        <form method="POST" action="{{ url_for('admin.delete_message', message_id=message.id) }}"
+              onsubmit="return confirm('Permanently delete this inquiry?');" class="d-inline">
+          {{ csrf_input() }}
+          <button type="submit" class="btn btn-outline-danger btn-sm d-inline-flex align-items-center">
+            <i class="fas fa-trash-alt me-1" aria-hidden="true"></i>Delete
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <div class="card mb-4">
+      <div class="card-header py-3 d-flex justify-content-between align-items-center">
+        <span class="fw-semibold text-secondary small text-uppercase" style="letter-spacing:0.04em;">Message Metadata</span>
+        {% if message.is_read %}
+        <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 font-mono" style="font-size:0.75rem;">Status: Read</span>
+        {% else %}
+        <span class="badge bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25 font-mono" style="font-size:0.75rem;">Status: Unread</span>
+        {% endif %}
+      </div>
+      <div class="card-body p-4">
+        <div class="row g-3 mb-4 pb-3 border-bottom">
+          <div class="col-sm-6">
+            <span class="text-secondary small fw-semibold text-uppercase d-block mb-1" style="letter-spacing:0.04em;">Sender</span>
+            <span class="fw-medium">{{ message.name }}</span>
           </div>
-          <div class="d-flex gap-2">
-            <a
-              href="{{ url_for('admin.messages_list') }}"
-              class="btn btn-outline-secondary btn-sm"
-              >Back to Messages</a
-            >
-            <form
-              method="POST"
-              action="{{ url_for('admin.delete_message', message_id=message.id) }}"
-              onsubmit="return confirm('Are you sure?');"
-            >
-                {{ csrf_input() }}
-              <button type="submit" class="btn btn-outline-danger btn-sm">
-                Delete
-              </button>
-            </form>
+          <div class="col-sm-6">
+            <span class="text-secondary small fw-semibold text-uppercase d-block mb-1" style="letter-spacing:0.04em;">Email</span>
+            <a href="mailto:{{ message.email }}" class="font-mono text-decoration-none small">{{ message.email }}</a>
           </div>
-        </div>
-        <hr />
-        <div class="mb-3">
-          <label class="form-label small fw-semibold text-muted"
-            >Sender Name</label
-          >
-          <p class="mb-0">{{ message.name }}</p>
-        </div>
-        <div class="mb-3">
-          <label class="form-label small fw-semibold text-muted"
-            >Sender Email</label
-          >
-          <p class="mb-0">
-            <a href="mailto:{{ message.email }}">{{ message.email }}</a>
-          </p>
-        </div>
-        <div class="mb-3">
-          <label class="form-label small fw-semibold text-muted">Subject</label>
-          <p class="mb-0">{{ message.subject }}</p>
-        </div>
-        <div class="mb-3">
-          <label class="form-label small fw-semibold text-muted"
-            >Date Received</label
-          >
-          <p class="mb-0">{{ message.created_at|default('N/A') }}</p>
-        </div>
-        <div class="mb-3">
-          <label class="form-label small fw-semibold text-muted"
-            >Read Status</label
-          >
-          <p class="mb-0">
-            {% if message.is_read %}
-            <span class="badge bg-success bg-opacity-10 text-success"
-              >Read</span
-            >
-            {% else %}
-            <span class="badge bg-warning bg-opacity-10 text-warning"
-              >Unread</span
-            >
-            {% endif %}
-          </p>
-        </div>
-        <div class="mb-3">
-          <label class="form-label small fw-semibold text-muted">Message</label>
-          <div class="p-3 bg-body-custom rounded border">
-            {{ message.message|e|nl2br|safe }}
+          <div class="col-sm-6">
+            <span class="text-secondary small fw-semibold text-uppercase d-block mb-1" style="letter-spacing:0.04em;">Received At</span>
+            <span class="font-mono small text-secondary">{{ message.created_at|default('—') }}</span>
+          </div>
+          <div class="col-sm-6">
+            <span class="text-secondary small fw-semibold text-uppercase d-block mb-1" style="letter-spacing:0.04em;">Subject</span>
+            <span class="fw-medium">{{ message.subject }}</span>
           </div>
         </div>
-        <div class="d-flex gap-2">
-          <a
-            href="mailto:{{ message.email }}?subject=Re: {{ message.subject }}"
-            class="btn btn-primary"
-          >
-            <i class="fas fa-reply me-2"></i>Reply via Email
+
+        <div class="mb-4">
+          <span class="text-secondary small fw-semibold text-uppercase d-block mb-2" style="letter-spacing:0.04em;">Message Body</span>
+          <div class="p-3 rounded border bg-body-tertiary font-serif" style="line-height:1.7; font-size:1rem; white-space: pre-wrap;">
+            {{ message.message }}
+          </div>
+        </div>
+
+        <div class="d-flex gap-2 flex-wrap pt-2">
+          <a href="mailto:{{ message.email }}?subject=Re: {{ message.subject }}" class="btn btn-primary d-inline-flex align-items-center">
+            <i class="fas fa-reply me-2" aria-hidden="true"></i>Reply via Institutional Email
           </a>
-          <a
-            href="{{ url_for('admin.messages_list') }}"
-            class="btn btn-outline-secondary"
-            >Back to Messages</a
-          >
+          <a href="{{ url_for('admin.messages_list') }}" class="btn btn-outline-secondary">
+            Back to Messages
+          </a>
         </div>
       </div>
     </div>

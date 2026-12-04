@@ -51,8 +51,33 @@ def get_category_subdir(category_name):
 def format_file_size(size_bytes):
     if size_bytes is None:
         return '0 B'
+    try:
+        size = float(size_bytes)
+    except (TypeError, ValueError):
+        return 'N/A'
     for unit in ['B', 'KB', 'MB', 'GB']:
-        if size_bytes < 1024.0:
-            return f"{size_bytes:.1f} {unit}"
-        size_bytes /= 1024.0
-    return f"{size_bytes:.1f} TB"
+        if size < 1024.0:
+            return f"{size:.1f} {unit}" if unit != 'B' else f"{int(size)} B"
+        size /= 1024.0
+    return f"{size:.1f} TB"
+
+def get_pdf_page_count(filepath):
+    """Return the total page count of a PDF file, or None if unavailable."""
+    if not filepath:
+        return None
+    import os
+    if not os.path.isfile(filepath):
+        return None
+    try:
+        import re
+        with open(filepath, 'rb') as f:
+            data = f.read(1024 * 1024)
+            m = re.search(rb'/Type\s*/Pages.*?/Count\s+(\d+)', data, re.DOTALL)
+            if m:
+                return int(m.group(1))
+            pages = re.findall(rb'/Type\s*/Page\b', data)
+            if pages:
+                return len(pages)
+    except Exception:
+        pass
+    return None

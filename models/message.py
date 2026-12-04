@@ -117,8 +117,10 @@ class Announcement:
         )
 
     @staticmethod
-    def get_all_active(limit=5):
-        conn = get_connection()
+    def get_all_active(limit=5, conn=None):
+        owns_connection = conn is None
+        if owns_connection:
+            conn = get_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)
@@ -126,7 +128,8 @@ class Announcement:
             return cursor.fetchall()
         finally:
             close_cursor(cursor)
-            conn.close()
+            if owns_connection:
+                conn.close()
 
     @staticmethod
     def get_all_admin(search='', status='all', page=1, per_page=10):

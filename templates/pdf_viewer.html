@@ -1,141 +1,1293 @@
 {% extends "base.html" %}
-{% block title %}{{ material.title }} - StudyHub Viewer{% endblock %}
+{% block title %}{{ material.title }} - Document Viewer - StudyHub{% endblock %}
+
+{% block extra_css %}
+<style>
+  .pdf-viewer-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  .pdf-toolbar-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    padding: 0.5rem 0.75rem;
+    box-shadow: var(--shadow-sm);
+    max-width: 100%;
+  }
+  .pdf-toolbar-layout {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+    max-width: 100%;
+  }
+  .pdf-title-cluster {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+    flex: 1 1 240px;
+  }
+  .pdf-title-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .pdf-controls-cluster {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    flex: 1 1 auto;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .pdf-btn-group {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    background: var(--bg-raised);
+    overflow: hidden;
+  }
+  .pdf-btn-group .btn {
+    border: none;
+    border-radius: 0;
+    padding: 0.35rem 0.65rem;
+    font-size: 0.82rem;
+    background: transparent;
+    color: var(--text-primary);
+    transition: background 0.15s ease, color 0.15s ease;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+  }
+  .pdf-btn-group .btn:hover:not(:disabled) {
+    background: var(--primary-light);
+    color: var(--primary);
+  }
+  .pdf-btn-group .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .pdf-btn-group .btn + .btn {
+    border-left: 1px solid var(--border-color);
+  }
+  .pdf-btn-group .pdf-indicator {
+    padding: 0.35rem 0.55rem;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    white-space: nowrap;
+    user-select: none;
+    border-left: 1px solid var(--border-color);
+    border-right: 1px solid var(--border-color);
+    line-height: 1;
+  }
+  .pdf-page-num-input {
+    width: 44px;
+    height: 24px;
+    padding: 0 4px;
+    font-size: 0.82rem;
+    font-family: var(--font-mono);
+    color: var(--text-primary);
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    text-align: center;
+    -moz-appearance: textfield;
+  }
+  .pdf-page-num-input::-webkit-outer-spin-button,
+  .pdf-page-num-input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  .pdf-page-num-input:focus {
+    outline: 2px solid var(--primary);
+    outline-offset: -1px;
+  }
+
+  /* Search Bar */
+  .pdf-search-bar {
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    padding: 0.45rem 0.75rem;
+    box-shadow: var(--shadow-sm);
+    animation: pdfSearchSlide 0.18s ease-out;
+  }
+  @keyframes pdfSearchSlide {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .pdf-search-input-group .form-control:focus {
+    box-shadow: none;
+    border-color: var(--primary);
+  }
+
+  /* Continuous Vertical Scroll Container with prominent right-side vertical scrollbar */
+  #pdfContainer {
+    height: calc(100vh - 150px);
+    min-height: 720px;
+    width: 100%;
+    background: #1e293b;
+    position: relative;
+    border-radius: var(--radius-lg);
+    overflow-y: scroll !important;
+    overflow-x: auto;
+    border: 1px solid var(--border-color);
+    box-shadow: var(--shadow-sm);
+    scroll-behavior: smooth;
+    scrollbar-gutter: stable;
+  }
+  #pdfContainer::-webkit-scrollbar {
+    width: 14px;
+    height: 14px;
+  }
+  #pdfContainer::-webkit-scrollbar-track {
+    background: #0f172a;
+    border-left: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  #pdfContainer::-webkit-scrollbar-thumb {
+    background: #475569;
+    border-radius: 7px;
+    border: 3px solid #0f172a;
+  }
+  #pdfContainer::-webkit-scrollbar-thumb:hover {
+    background: #64748b;
+  }
+  #pdfContainer {
+    scrollbar-width: thin;
+    scrollbar-color: #475569 #0f172a;
+  }
+
+  .pdf-canvas-wrapper {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    min-height: 100%;
+    width: 100%;
+    padding: 1.5rem 1rem 3rem 1rem;
+    box-sizing: border-box;
+  }
+
+  .pdf-pages-container {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1.5rem;
+  }
+  
+  /* PDF Page Container: holds canvas and textLayer together in exact alignment */
+  .pdf-page-container {
+    position: relative;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+    border-radius: 4px;
+    margin: 0 auto;
+    background: #ffffff;
+    overflow: hidden;
+    flex-shrink: 0;
+    transition: box-shadow 0.2s ease;
+  }
+  .pdf-render-canvas {
+    background: #ffffff;
+    display: block;
+    margin: 0;
+  }
+
+  /* PDF.js Text Layer */
+  .textLayer {
+    position: absolute;
+    text-align: initial;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    overflow: hidden;
+    opacity: 1;
+    line-height: 1;
+    -webkit-text-size-adjust: none;
+    -moz-text-size-adjust: none;
+    text-size-adjust: none;
+    forced-color-adjust: none;
+    transform-origin: 0 0;
+    z-index: 2;
+    user-select: text;
+    -webkit-user-select: text;
+    -moz-user-select: text;
+  }
+  .textLayer span,
+  .textLayer br {
+    color: transparent;
+    position: absolute;
+    white-space: pre;
+    cursor: text;
+    transform-origin: 0% 0%;
+  }
+
+  /* Text Selection Highlight */
+  .textLayer ::selection {
+    background: rgba(37, 99, 235, 0.35);
+    color: transparent;
+  }
+  .textLayer ::-moz-selection {
+    background: rgba(37, 99, 235, 0.35);
+    color: transparent;
+  }
+
+  /* In-PDF Search Highlights */
+  .textLayer mark.pdf-highlight {
+    background-color: rgba(254, 240, 138, 0.7);
+    color: transparent;
+    border-radius: 2px;
+    padding: 0;
+    box-shadow: 0 0 0 1px rgba(234, 179, 8, 0.4);
+  }
+  .textLayer mark.pdf-highlight.pdf-highlight-active {
+    background-color: rgba(249, 115, 22, 0.85);
+    color: transparent;
+    border-radius: 2px;
+    box-shadow: 0 0 0 2px rgba(194, 65, 12, 0.9);
+  }
+
+  .pdf-fallback-iframe {
+    width: 100%;
+    height: 100%;
+    min-height: 720px;
+    border: none;
+    display: none;
+  }
+
+  @media (max-width: 768px) {
+    #pdfContainer {
+      height: 75vh;
+      min-height: 520px;
+    }
+    .pdf-canvas-wrapper {
+      padding: 0.75rem 0.25rem 2rem 0.25rem;
+    }
+    .pdf-toolbar-layout {
+      gap: 0.5rem;
+    }
+    .pdf-title-cluster {
+      flex: 1 1 100%;
+      width: 100%;
+    }
+    .pdf-controls-cluster {
+      flex: 1 1 100%;
+      width: 100%;
+      justify-content: flex-start;
+      gap: 0.35rem;
+    }
+  }
+</style>
+{% endblock %}
+
 {% block content %}
-<div class="container-fluid py-3 fade-in">
-    {% if not current_user and remaining_views is not none and remaining_views <= 0 %}
-    <div class="alert alert-warning d-flex align-items-center" role="alert">
-        <i class="fas fa-exclamation-triangle me-2 fs-5"></i>
-        <div>
-            You have reached the free preview limit. <a href="{{ url_for('auth.login') }}" class="alert-link">Login</a> or <a href="{{ url_for('auth.register') }}" class="alert-link">Register</a> for unlimited access.
-        </div>
-    </div>
-    {% endif %}
+<div class="pdf-viewer-shell container-xl px-2 px-md-3 py-3">
 
-    <div class="pdf-toolbar mb-3 d-flex align-items-center gap-2 p-2 bg-dark text-white rounded">
-        <a href="{{ url_for('main.material_details', material_id=material.id) }}" class="btn btn-outline-light btn-sm" title="Back to details"><i class="fas fa-arrow-left"></i></a>
-        <span class="fw-semibold text-truncate d-none d-sm-inline" style="max-width:300px;">{{ material.title }}</span>
-        <span class="fw-semibold text-truncate d-sm-none" style="max-width:150px;">{{ material.title }}</span>
-        <div class="ms-auto d-flex gap-1 flex-wrap">
-            {% if file_exists and not is_video %}
-            <button type="button" class="btn btn-outline-light btn-sm" onclick="zoomOut()" title="Zoom out"><i class="fas fa-search-minus"></i></button>
-            <span class="btn btn-outline-light btn-sm disabled text-white" id="zoomLevel">100%</span>
-            <button type="button" class="btn btn-outline-light btn-sm" onclick="zoomIn()" title="Zoom in"><i class="fas fa-search-plus"></i></button>
-            <button type="button" class="btn btn-outline-light btn-sm d-none d-sm-inline" onclick="prevPage()" title="Previous page"><i class="fas fa-chevron-left"></i></button>
-            <span class="btn btn-outline-light btn-sm d-none d-sm-inline disabled text-white" id="pageInfo">Page 1</span>
-            <button type="button" class="btn btn-outline-light btn-sm d-none d-sm-inline" onclick="nextPage()" title="Next page"><i class="fas fa-chevron-right"></i></button>
-            <button type="button" class="btn btn-outline-light btn-sm d-none d-md-inline" onclick="toggleFullscreen()" title="Fullscreen"><i class="fas fa-expand"></i></button>
-            {% endif %}
-            {% if file_exists %}
-            <a href="{{ url_for('main.download_material', material_id=material.id) }}" class="btn btn-success btn-sm" title="Download"><i class="fas fa-download me-1"></i><span class="d-none d-md-inline">Download</span></a>
-            <a href="{{ file_url }}" target="_blank" class="btn btn-primary btn-sm" title="Open raw file in new tab"><i class="fas fa-external-link-alt me-1"></i><span class="d-none d-md-inline">Open in Tab</span></a>
-            {% else %}
-            <a href="{{ url_for('main.material_details', material_id=material.id) }}" class="btn btn-secondary btn-sm"><i class="fas fa-info-circle me-1"></i>Details</a>
-            {% endif %}
-        </div>
-    </div>
+  <!-- Document Meta & Primary Toolbar -->
+  <div class="pdf-toolbar-card">
+    <div class="pdf-toolbar-layout">
 
-    <div class="pdf-container rounded overflow-hidden" id="pdfContainer" style="min-height: 650px; background: #1a1a24; position: relative;">
-        {% if not file_exists %}
-            <div class="d-flex flex-column align-items-center justify-content-center text-center p-5 text-white" style="min-height: 600px;">
-                <div class="mb-3 p-4 rounded-circle bg-dark border border-secondary shadow-sm" style="width: 90px; height: 90px; display: flex; align-items: center; justify-content: center;">
-                    <i class="fas fa-file-excel fs-1 text-warning"></i>
-                </div>
-                <h3 class="fw-bold mb-2">File Currently Unavailable</h3>
-                <p class="text-white-50 mb-4" style="max-width: 520px;">
-                    The physical file for <strong>"{{ material.title }}"</strong> is not present on this server deployment storage.
-                    The material metadata is preserved, but the document or media file could not be located.
-                </p>
-                <div class="d-flex gap-2 flex-wrap justify-content-center">
-                    <a href="{{ url_for('main.material_details', material_id=material.id) }}" class="btn btn-primary">
-                        <i class="fas fa-arrow-left me-1"></i> Back to Details
-                    </a>
-                    <a href="{{ url_for('main.subjects') }}" class="btn btn-outline-light">
-                        <i class="fas fa-book me-1"></i> Explore Other Subjects
-                    </a>
-                    <a href="{{ url_for('main.contact') }}" class="btn btn-outline-warning">
-                        <i class="fas fa-envelope me-1"></i> Report Missing File
-                    </a>
-                </div>
-            </div>
-        {% elif is_video %}
-            <div class="d-flex justify-content-center align-items-center bg-black" style="min-height: 600px;">
-                <video controls autoplay playsinline style="width:100%; max-height:85vh; background:#000;">
-                    <source src="{{ file_url }}" type="{{ file_mime_type }}">
-                    Your browser does not support the video tag.
-                </video>
-            </div>
-        {% elif material.file_type == 'pdf' or (material.file_name and material.file_name.lower().endswith('.pdf')) %}
-            <iframe src="{{ file_url }}#view=FitH" title="{{ material.title }}" style="width: 100%; height: 80vh; border: none; background: #fff;"></iframe>
-        {% elif material.file_type in ['doc', 'docx', 'ppt', 'pptx'] or (material.file_name and material.file_name.lower().endswith(('.doc', '.docx', '.ppt', '.pptx'))) %}
-            <div class="d-flex flex-column align-items-center justify-content-center text-center p-5 text-white" style="min-height:600px;">
-                <i class="fas fa-file-powerpoint fs-1 mb-3 text-info"></i>
-                <h4 class="fw-bold mb-2">Office Document Preview</h4>
-                <p class="text-white-50 mb-4" style="max-width: 480px;">Office presentations and documents are best viewed locally or can be opened directly.</p>
-                <div class="d-flex gap-2">
-                    <a href="{{ url_for('main.download_material', material_id=material.id) }}" class="btn btn-success"><i class="fas fa-download me-1"></i> Download File</a>
-                    <a href="{{ file_url }}" target="_blank" class="btn btn-outline-light"><i class="fas fa-external-link-alt me-1"></i> Open Raw</a>
-                </div>
-            </div>
+      <!-- Left Cluster: Document Identification -->
+      <div class="pdf-title-cluster">
+        <a href="{{ return_url or (url_for('main.subject_details', subject_id=material.subject_id) if material.subject_id else url_for('main.subjects')) }}" class="btn btn-outline-secondary btn-sm flex-shrink-0" title="Return to Materials" aria-label="Return to Materials">
+          <i class="fas fa-arrow-left me-1" aria-hidden="true"></i>Back
+        </a>
+        <div class="pdf-title-text" title="{{ material.title }}">
+          <span class="badge bg-primary-subtle text-primary border border-primary-subtle me-1.5 font-sans" style="font-size: 0.72rem; vertical-align: middle;">
+            {{ material.category_name or 'Document' }}
+          </span>
+          <span>{{ material.title }}</span>
+        </div>
+      </div>
+
+      <!-- Right Cluster: Controls -->
+      <div class="pdf-controls-cluster">
+        {% if file_exists %}
+        <!-- In-PDF Search Button -->
+        <button class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1" id="btnToggleSearch" onclick="toggleSearch()" title="Find in Document (Ctrl+F)" aria-label="Search document">
+          <i class="fas fa-search" aria-hidden="true"></i><span class="d-none d-md-inline">Search</span>
+        </button>
+
+        <!-- Page Navigation Group -->
+        <div class="pdf-btn-group" role="group" aria-label="Page navigation">
+          <button class="btn" id="btnPrevPage" onclick="prevPage()" title="Previous page (Left arrow)" aria-label="Previous page" disabled>
+            <i class="fas fa-chevron-left" aria-hidden="true"></i>
+          </button>
+          <div class="pdf-indicator d-flex align-items-center gap-1">
+            <label for="pageNumberInput" class="visually-hidden">Page Number</label>
+            <input type="number" id="pageNumberInput" class="pdf-page-num-input" value="1" min="1" max="{{ page_count or 1 }}" onchange="onPageInputChange(this.value)" aria-label="Current Page">
+            <span>/</span>
+            <span id="totalPagesText">{{ page_count or 1 }}</span>
+          </div>
+          <button class="btn" id="btnNextPage" onclick="nextPage()" title="Next page (Right arrow)" aria-label="Next page">
+            <i class="fas fa-chevron-right" aria-hidden="true"></i>
+          </button>
+        </div>
+
+        <!-- Zoom Controls Group -->
+        <div class="pdf-btn-group" role="group" aria-label="Zoom controls">
+          <button class="btn" id="btnZoomOut" onclick="zoomOut()" title="Zoom out" aria-label="Zoom out">
+            <i class="fas fa-search-minus" aria-hidden="true"></i>
+          </button>
+          <span class="pdf-indicator" id="zoomLevel">100%</span>
+          <button class="btn" id="btnZoomIn" onclick="zoomIn()" title="Zoom in" aria-label="Zoom in">
+            <i class="fas fa-search-plus" aria-hidden="true"></i>
+          </button>
+        </div>
+
+        <!-- Fit Width & Fullscreen -->
+        <button class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1" id="btnFitWidth" onclick="fitWidth()" title="Fit to container width" aria-label="Fit to width">
+          <i class="fas fa-arrows-alt-h" aria-hidden="true"></i><span class="d-none d-md-inline">Fit Width</span>
+        </button>
+        <button class="btn btn-outline-secondary btn-sm" id="btnFullscreen" onclick="toggleFullscreen()" title="Toggle fullscreen view" aria-label="Fullscreen">
+          <i class="fas fa-expand" aria-hidden="true"></i>
+        </button>
+
+        <!-- Download Document -->
+        <a href="{{ url_for('main.download_material', material_id=material.id) }}" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1 flex-shrink-0" title="Download Document" aria-label="Download Document">
+          <i class="fas fa-download" aria-hidden="true"></i><span>Download</span>
+        </a>
+
+        <!-- Direct Tab Link -->
+        <a href="{{ file_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1 flex-shrink-0" title="Open directly in browser tab" aria-label="Open directly in browser tab">
+          <i class="fas fa-external-link-alt" aria-hidden="true"></i><span class="d-none d-sm-inline">Direct Tab</span>
+        </a>
         {% else %}
-            <iframe src="{{ file_url }}" title="{{ material.title }}" style="width: 100%; height: 80vh; border: none; background: #fff;"></iframe>
+        <a href="{{ url_for('main.material_details', material_id=material.id) }}" class="btn btn-outline-secondary btn-sm">
+          <i class="fas fa-info-circle me-1" aria-hidden="true"></i>Material Record
+        </a>
         {% endif %}
+      </div>
     </div>
+  </div>
+
+  <!-- In-PDF Document Search Bar -->
+  <div id="pdfSearchBar" class="pdf-search-bar mb-3" style="display: none;" role="search" aria-label="In-document search">
+    <div class="d-flex align-items-center gap-2 flex-wrap w-100">
+      <div class="input-group input-group-sm flex-nowrap pdf-search-input-group" style="max-width: 340px;">
+        <span class="input-group-text bg-transparent border-end-0 text-secondary">
+          <i class="fas fa-search" aria-hidden="true"></i>
+        </span>
+        <input type="text" id="pdfSearchInput" class="form-control border-start-0 border-end-0 ps-1" placeholder="Find in document..." aria-label="Search term in PDF" onkeydown="handleSearchKey(event)" oninput="onSearchInput(this.value)">
+        <button class="btn btn-outline-secondary" type="button" id="btnPrevMatch" onclick="findPrevMatch()" title="Previous match (Shift+Enter)" aria-label="Previous match" disabled>
+          <i class="fas fa-chevron-up" aria-hidden="true"></i>
+        </button>
+        <button class="btn btn-outline-secondary" type="button" id="btnNextMatch" onclick="findNextMatch()" title="Next match (Enter)" aria-label="Next match" disabled>
+          <i class="fas fa-chevron-down" aria-hidden="true"></i>
+        </button>
+      </div>
+      <span id="pdfSearchStatus" class="font-mono small text-secondary">0 of 0</span>
+      <button type="button" class="btn btn-sm btn-link text-secondary p-1 ms-auto text-decoration-none" onclick="closeSearch()" title="Close search (Esc)" aria-label="Close search">
+        <i class="fas fa-times fs-6" aria-hidden="true"></i>
+      </button>
+    </div>
+  </div>
+
+  <!-- Document View Container with Right-Side Vertical Scrollbar -->
+  <div class="card border overflow-hidden shadow-sm" id="pdfContainer">
+    {% if not file_exists %}
+    <div class="d-flex flex-column align-items-center justify-content-center text-center p-5 text-body" style="min-height: 600px; background: var(--bg-card);">
+      <div class="mb-3 p-4 rounded-circle bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25 shadow-sm" style="width: 80px; height: 80px; display: flex; align-items: center; justify-content: center;">
+        <i class="fas fa-file-excel fs-2" aria-hidden="true"></i>
+      </div>
+      <h2 class="font-serif fw-normal mb-2" style="font-size: 1.75rem;">File Currently Unavailable</h2>
+      <p class="text-secondary mb-4" style="max-width: 500px;">
+        The physical document for <strong>"{{ material.title }}"</strong> is not present on this server deployment storage. Archival metadata remains preserved.
+      </p>
+      <div class="d-flex gap-2 flex-wrap justify-content-center">
+        <a href="{{ url_for('main.material_details', material_id=material.id) }}" class="btn btn-primary btn-sm">
+          <i class="fas fa-arrow-left me-1" aria-hidden="true"></i>Return to Details
+        </a>
+        <a href="{{ url_for('main.subjects') }}" class="btn btn-outline-secondary btn-sm">
+          <i class="fas fa-book me-1" aria-hidden="true"></i>Explore Disciplines
+        </a>
+        <a href="{{ url_for('main.contact') }}" class="btn btn-outline-danger btn-sm">
+          <i class="fas fa-flag me-1" aria-hidden="true"></i>Report Missing Asset
+        </a>
+      </div>
+    </div>
+    {% elif is_video %}
+    <div class="d-flex justify-content-center align-items-center bg-black" style="min-height: 600px;">
+      <video controls autoplay playsinline style="width:100%; max-height:85vh; background:#000;">
+        <source src="{{ file_url }}" type="{{ file_mime_type }}">
+        Your browser does not support HTML5 video playback.
+      </video>
+    </div>
+    {% elif material.file_type == 'pdf' or (material.file_name and material.file_name.lower().endswith('.pdf')) %}
+    <div id="pdfCanvasWrapper" class="pdf-canvas-wrapper" style="display: none;">
+      <div id="pdfLoadingSpinner" class="pdf-loading-state text-center p-5">
+        <div class="spinner-border text-primary mb-3" role="status">
+          <span class="visually-hidden">Loading document...</span>
+        </div>
+        <p class="text-secondary font-mono small">Rendering document...</p>
+      </div>
+      <div id="pdfPagesContainer" class="pdf-pages-container">
+        <!-- Page 1 container (preserved with legacy IDs for test compatibility) -->
+        <div id="pdfPageContainer" class="pdf-page-container" data-page-number="1" style="display: none;">
+          <canvas id="pdfCanvas" class="pdf-render-canvas"></canvas>
+          <div id="pdfTextLayer" class="textLayer"></div>
+        </div>
+        <!-- Dynamic containers for pages 2..N are generated here -->
+      </div>
+    </div>
+    <iframe src="{{ file_url }}#view=FitH" id="pdfFallbackIframe" title="{{ material.title }}" class="pdf-fallback-iframe"></iframe>
+    {% elif material.file_type in ['doc', 'docx', 'ppt', 'pptx'] or (material.file_name and material.file_name.lower().endswith(('.doc', '.docx', '.ppt', '.pptx'))) %}
+    <div class="d-flex flex-column align-items-center justify-content-center text-center p-5 text-body" style="min-height:600px; background: var(--bg-card);">
+      <div class="mb-3 p-4 rounded-circle bg-info bg-opacity-10 text-info border border-info border-opacity-25" style="width: 72px; height: 72px; display: flex; align-items: center; justify-content: center;">
+        <i class="fas fa-file-powerpoint fs-2" aria-hidden="true"></i>
+      </div>
+      <h3 class="font-serif fw-normal mb-2" style="font-size: 1.6rem;">Office Presentation / Document</h3>
+      <p class="text-secondary mb-4" style="max-width: 460px;">Proprietary office slides and documents are rendered natively on client software or can be opened directly.</p>
+      <div class="d-flex gap-2">
+        <a href="{{ url_for('main.download_material', material_id=material.id) }}" class="btn btn-primary btn-sm"><i class="fas fa-download me-1" aria-hidden="true"></i>Download Archive</a>
+        <a href="{{ file_url }}" target="_blank" class="btn btn-outline-secondary btn-sm"><i class="fas fa-external-link-alt me-1" aria-hidden="true"></i>Open Raw File</a>
+      </div>
+    </div>
+    {% else %}
+    <div id="pdfCanvasWrapper" class="pdf-canvas-wrapper" style="display: none;">
+      <div id="pdfLoadingSpinner" class="pdf-loading-state text-center p-5">
+        <div class="spinner-border text-primary mb-3" role="status">
+          <span class="visually-hidden">Loading document...</span>
+        </div>
+        <p class="text-secondary font-mono small">Rendering document...</p>
+      </div>
+      <div id="pdfPagesContainer" class="pdf-pages-container">
+        <div id="pdfPageContainer" class="pdf-page-container" data-page-number="1" style="display: none;">
+          <canvas id="pdfCanvas" class="pdf-render-canvas"></canvas>
+          <div id="pdfTextLayer" class="textLayer"></div>
+        </div>
+      </div>
+    </div>
+    <iframe src="{{ file_url }}#view=FitH" id="pdfFallbackIframe" title="{{ material.title }}" class="pdf-fallback-iframe"></iframe>
+    {% endif %}
+  </div>
 </div>
 {% endblock %}
-{% block extra_js %}
-<script>
-    let currentZoom = 100;
-    let currentPage = 1;
-    const zoomLevel = document.getElementById('zoomLevel');
-    const pageInfo = document.getElementById('pageInfo');
 
-    function zoomIn() {
-        currentZoom = Math.min(currentZoom + 25, 200);
-        applyZoom();
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/pdf.min.js') }}"></script>
+<script>
+(function() {
+  const isPdf = {{ 'true' if (material.file_type == 'pdf' or (material.file_name and material.file_name.lower().endswith('.pdf')) or not is_video) else 'false' }};
+  const fileUrl = "{{ file_url }}";
+
+  let pdfDoc = null;
+  let currentPage = 1;
+  let totalPages = {{ page_count or 1 }};
+  let isFitWidth = (window.innerWidth < 768);
+  let currentScale = 1.0;
+  let basePageWidth = 612;
+  let basePageHeight = 792;
+  let renderedPages = new Set();
+  let renderingPages = new Set();
+  let isProgrammaticScroll = false;
+
+  // Search State
+  let docPagesTextCache = null;
+  let isExtractingText = false;
+  let currentSearchQuery = "";
+  let searchMatches = [];
+  let currentMatchIndex = -1;
+
+  const btnPrev = document.getElementById('btnPrevPage');
+  const btnNext = document.getElementById('btnNextPage');
+  const btnZoomIn = document.getElementById('btnZoomIn');
+  const btnZoomOut = document.getElementById('btnZoomOut');
+  const btnFitWidth = document.getElementById('btnFitWidth');
+  const pageInput = document.getElementById('pageNumberInput');
+  const totalPagesText = document.getElementById('totalPagesText');
+  const zoomLevel = document.getElementById('zoomLevel');
+  const pdfContainer = document.getElementById('pdfContainer');
+  const canvasWrapper = document.getElementById('pdfCanvasWrapper');
+  const pagesContainer = document.getElementById('pdfPagesContainer');
+  const pageContainer = document.getElementById('pdfPageContainer');
+  const canvas = document.getElementById('pdfCanvas');
+  const textLayerDiv = document.getElementById('pdfTextLayer');
+  const spinner = document.getElementById('pdfLoadingSpinner');
+  const fallbackIframe = document.getElementById('pdfFallbackIframe');
+
+  // Search UI Elements
+  const searchBar = document.getElementById('pdfSearchBar');
+  const searchInput = document.getElementById('pdfSearchInput');
+  const searchStatus = document.getElementById('pdfSearchStatus');
+  const btnPrevMatch = document.getElementById('btnPrevMatch');
+  const btnNextMatch = document.getElementById('btnNextMatch');
+  const btnToggleSearch = document.getElementById('btnToggleSearch');
+
+  if (window.pdfjsLib) {
+    try {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = "{{ url_for('static', filename='js/pdf.worker.min.js') }}";
+    } catch (e) {
+      console.warn('PDF.js worker setup fallback:', e);
     }
-    function zoomOut() {
-        currentZoom = Math.max(currentZoom - 25, 50);
-        applyZoom();
+  }
+
+  function escapeRegExp(str) {
+    return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  function getPageElements(p) {
+    if (p === 1) {
+      return {
+        container: document.getElementById('pdfPageContainer'),
+        canvas: document.getElementById('pdfCanvas'),
+        textLayer: document.getElementById('pdfTextLayer')
+      };
     }
-    function applyZoom() {
-        if (zoomLevel) zoomLevel.textContent = currentZoom + '%';
-        const iframe = document.querySelector('#pdfContainer iframe');
-        if (iframe) {
-            iframe.style.transform = 'scale(' + (currentZoom / 100) + ')';
-            iframe.style.transformOrigin = 'top center';
-        }
+    return {
+      container: document.getElementById('pdfPageContainer_' + p),
+      canvas: document.getElementById('pdfCanvas_' + p),
+      textLayer: document.getElementById('pdfTextLayer_' + p)
+    };
+  }
+
+  function updateControls() {
+    window.currentPage = currentPage;
+    window.totalPages = totalPages;
+    window.currentScale = currentScale;
+    window.isFitWidth = isFitWidth;
+
+    if (pageInput) {
+      pageInput.value = currentPage;
+      pageInput.max = totalPages;
     }
-    function prevPage() {
-        if (currentPage > 1) {
-            currentPage--;
-            updatePage();
-        }
+    if (totalPagesText) {
+      totalPagesText.textContent = totalPages;
     }
-    function nextPage() {
-        currentPage++;
-        updatePage();
+    if (btnPrev) {
+      btnPrev.disabled = (currentPage <= 1);
     }
-    function updatePage() {
-        if (pageInfo) pageInfo.textContent = 'Page ' + currentPage;
-        const iframe = document.querySelector('#pdfContainer iframe');
-        if (iframe && iframe.src) {
-            try {
-                const url = new URL(iframe.src, window.location.origin);
-                url.hash = 'page=' + currentPage;
-                iframe.src = url.toString();
-            } catch (e) {
-                // Ignore navigation hash update errors
+    if (btnNext) {
+      btnNext.disabled = (currentPage >= totalPages);
+    }
+    if (btnZoomOut) {
+      btnZoomOut.disabled = (currentScale <= 0.5);
+    }
+    if (btnZoomIn) {
+      btnZoomIn.disabled = (currentScale >= 2.0);
+    }
+    if (zoomLevel) {
+      const pct = Math.round(currentScale * 100);
+      zoomLevel.textContent = isFitWidth ? 'Fit (' + pct + '%)' : pct + '%';
+    }
+  }
+
+  function highlightPageMatches(p) {
+    if (!currentSearchQuery || searchMatches.length === 0) return;
+    const els = getPageElements(p);
+    if (!els.textLayer) return;
+
+    const queryLower = currentSearchQuery.toLowerCase();
+    const spans = els.textLayer.querySelectorAll('span');
+    if (!spans || spans.length === 0) return;
+
+    const activeMatch = (currentMatchIndex >= 0 && currentMatchIndex < searchMatches.length)
+      ? searchMatches[currentMatchIndex]
+      : null;
+
+    if (activeMatch && activeMatch.pageNum === p) {
+      document.querySelectorAll('mark.pdf-highlight-active').forEach(function(m) {
+        m.className = 'pdf-highlight';
+      });
+    }
+
+    let matchCounterOnPage = 0;
+    const escaped = escapeRegExp(currentSearchQuery);
+    const regex = new RegExp("(" + escaped + ")", "gi");
+
+    spans.forEach(function(span) {
+      const rawText = span.textContent;
+      if (!rawText.toLowerCase().includes(queryLower)) return;
+
+      span.innerHTML = rawText.replace(regex, function(matchStr) {
+        matchCounterOnPage++;
+        const isCurrentActive = (
+          activeMatch &&
+          activeMatch.pageNum === p &&
+          matchCounterOnPage === activeMatch.pageMatchOrdinal
+        );
+        const cls = isCurrentActive ? 'pdf-highlight pdf-highlight-active' : 'pdf-highlight';
+        return '<mark class="' + cls + '">' + matchStr + '</mark>';
+      });
+    });
+
+    if (activeMatch && activeMatch.pageNum === p) {
+      const activeMark = els.textLayer.querySelector('mark.pdf-highlight-active');
+      if (activeMark) {
+        activeMark.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+      }
+    }
+  }
+
+  function highlightCurrentPageMatches() {
+    highlightPageMatches(currentPage);
+  }
+
+  function renderSinglePage(num, callback) {
+    if (!pdfDoc) return;
+    const key = num + '_' + currentScale;
+    if (renderedPages.has(key) || renderingPages.has(key)) {
+      if (callback) callback();
+      return;
+    }
+
+    const els = getPageElements(num);
+    if (!els.container || !els.canvas) return;
+
+    renderingPages.add(key);
+
+    pdfDoc.getPage(num).then(function(page) {
+      const outputScale = window.devicePixelRatio || 1;
+      const viewport = page.getViewport({ scale: currentScale });
+
+      els.container.style.width = Math.floor(viewport.width) + "px";
+      els.container.style.height = Math.floor(viewport.height) + "px";
+      els.container.style.display = 'block';
+
+      els.canvas.width = Math.floor(viewport.width * outputScale);
+      els.canvas.height = Math.floor(viewport.height * outputScale);
+      els.canvas.style.width = Math.floor(viewport.width) + "px";
+      els.canvas.style.height = Math.floor(viewport.height) + "px";
+
+      const ctx = els.canvas.getContext('2d');
+      const transform = outputScale !== 1
+        ? [outputScale, 0, 0, outputScale, 0, 0]
+        : null;
+
+      const renderContext = {
+        canvasContext: ctx,
+        transform: transform,
+        viewport: viewport
+      };
+
+      const renderTask = page.render(renderContext);
+
+      if (els.textLayer) {
+        els.textLayer.innerHTML = '';
+        els.textLayer.style.width = Math.floor(viewport.width) + "px";
+        els.textLayer.style.height = Math.floor(viewport.height) + "px";
+        els.textLayer.style.setProperty('--scale-factor', viewport.scale);
+
+        page.getTextContent().then(function(textContent) {
+          const tlTask = pdfjsLib.renderTextLayer({
+            textContentSource: textContent,
+            container: els.textLayer,
+            viewport: viewport
+          });
+          tlTask.promise.then(function() {
+            highlightPageMatches(num);
+          }).catch(function(err) {
+            if (err && err.name !== 'RenderingCancelledException') {
+              console.warn('TextLayer render notice:', err);
             }
-        }
+          });
+        });
+      }
+
+      renderTask.promise.then(function() {
+        renderingPages.delete(key);
+        renderedPages.add(key);
+        els.canvas.style.display = 'block';
+        if (spinner) spinner.style.display = 'none';
+        if (callback) callback();
+      }).catch(function(err) {
+        renderingPages.delete(key);
+        console.error('Page render error:', err);
+      });
+    }).catch(function(err) {
+      renderingPages.delete(key);
+      console.error('Get page error:', err);
+    });
+  }
+
+  function setupAllPageContainers() {
+    if (!pagesContainer || !pdfDoc) return;
+
+    if (isFitWidth && pdfContainer) {
+      const availableWidth = Math.max(pdfContainer.clientWidth - 48, 280);
+      currentScale = Math.round((availableWidth / basePageWidth) * 100) / 100;
+      currentScale = Math.max(0.4, Math.min(currentScale, 2.5));
     }
-    function toggleFullscreen() {
-        const el = document.getElementById('pdfContainer');
-        if (!el) return;
-        if (document.fullscreenElement) {
-            document.exitFullscreen();
+
+    const scaledW = Math.floor(basePageWidth * currentScale);
+    const scaledH = Math.floor(basePageHeight * currentScale);
+
+    // Size Page 1 container
+    if (pageContainer) {
+      pageContainer.style.width = scaledW + "px";
+      pageContainer.style.height = scaledH + "px";
+      pageContainer.style.display = 'block';
+    }
+    if (canvas) {
+      canvas.style.width = scaledW + "px";
+      canvas.style.height = scaledH + "px";
+    }
+    if (textLayerDiv) {
+      textLayerDiv.style.width = scaledW + "px";
+      textLayerDiv.style.height = scaledH + "px";
+      textLayerDiv.style.setProperty('--scale-factor', currentScale);
+    }
+
+    // Remove existing dynamic page containers > 1
+    const dynamicContainers = pagesContainer.querySelectorAll('.pdf-page-container[data-page-number]:not([data-page-number="1"])');
+    dynamicContainers.forEach(function(el) { el.remove(); });
+
+    // Create page containers for pages 2..totalPages
+    for (let p = 2; p <= totalPages; p++) {
+      const container = document.createElement('div');
+      container.id = 'pdfPageContainer_' + p;
+      container.className = 'pdf-page-container';
+      container.setAttribute('data-page-number', p);
+      container.style.width = scaledW + "px";
+      container.style.height = scaledH + "px";
+      container.style.display = 'block';
+
+      const c = document.createElement('canvas');
+      c.id = 'pdfCanvas_' + p;
+      c.className = 'pdf-render-canvas';
+      c.style.width = scaledW + "px";
+      c.style.height = scaledH + "px";
+
+      const tl = document.createElement('div');
+      tl.id = 'pdfTextLayer_' + p;
+      tl.className = 'textLayer';
+      tl.style.width = scaledW + "px";
+      tl.style.height = scaledH + "px";
+      tl.style.setProperty('--scale-factor', currentScale);
+
+      container.appendChild(c);
+      container.appendChild(tl);
+      pagesContainer.appendChild(container);
+    }
+
+    updateControls();
+    setupIntersectionObserver();
+  }
+
+  let intersectionObserver = null;
+  function setupIntersectionObserver() {
+    if (intersectionObserver) {
+      intersectionObserver.disconnect();
+    }
+    if (!('IntersectionObserver' in window) || !pdfContainer) return;
+
+    intersectionObserver = new IntersectionObserver(function(entries) {
+      entries.forEach(function(entry) {
+        if (entry.isIntersecting) {
+          const num = parseInt(entry.target.getAttribute('data-page-number'), 10);
+          if (!isNaN(num)) {
+            renderSinglePage(num);
+          }
+        }
+      });
+    }, {
+      root: pdfContainer,
+      rootMargin: '400px 0px'
+    });
+
+    const allContainers = pagesContainer.querySelectorAll('.pdf-page-container');
+    allContainers.forEach(function(el) {
+      intersectionObserver.observe(el);
+    });
+  }
+
+  // Scroll position observer to update toolbar current page
+  let scrollTrackTimer = null;
+  if (pdfContainer) {
+    pdfContainer.addEventListener('scroll', function() {
+      if (isProgrammaticScroll) return;
+      clearTimeout(scrollTrackTimer);
+      scrollTrackTimer = setTimeout(function() {
+        if (pdfContainer.scrollTop + pdfContainer.clientHeight >= pdfContainer.scrollHeight - 30) {
+          if (currentPage !== totalPages) {
+            currentPage = totalPages;
+            updateControls();
+          }
+          return;
+        }
+
+        const scaledH = Math.floor(basePageHeight * currentScale);
+        const pageGap = 24;
+        const pageStride = scaledH + pageGap;
+        const triggerPos = pdfContainer.scrollTop + (pdfContainer.clientHeight / 3);
+        const detectedPage = Math.max(1, Math.min(totalPages, Math.floor(triggerPos / pageStride) + 1));
+
+        if (detectedPage !== currentPage) {
+          currentPage = detectedPage;
+          updateControls();
+        }
+      }, 50);
+    });
+  }
+
+  function scrollToPage(num, smooth) {
+    if (typeof smooth === 'undefined') smooth = true;
+    num = Math.max(1, Math.min(num, totalPages));
+    currentPage = num;
+    updateControls();
+
+    const scaledH = Math.floor(basePageHeight * currentScale);
+    const pageGap = 24;
+    const targetScroll = Math.max(0, (num - 1) * (scaledH + pageGap));
+
+    isProgrammaticScroll = true;
+    if (pdfContainer) {
+      if (smooth) {
+        pdfContainer.scrollTo({ top: targetScroll, behavior: 'smooth' });
+      } else {
+        pdfContainer.scrollTop = targetScroll;
+      }
+    }
+
+    renderSinglePage(num);
+    setTimeout(function() {
+      isProgrammaticScroll = false;
+    }, smooth ? 350 : 100);
+  }
+
+  function renderPage(num) {
+    currentPage = num;
+    updateControls();
+    renderSinglePage(num);
+    scrollToPage(num, false);
+  }
+
+  function prevPage() {
+    if (currentPage <= 1) return;
+    currentPage--;
+    scrollToPage(currentPage, true);
+  }
+  window.prevPage = prevPage;
+
+  function nextPage() {
+    if (currentPage >= totalPages) return;
+    currentPage++;
+    scrollToPage(currentPage, true);
+  }
+  window.nextPage = nextPage;
+
+  function onPageInputChange(val) {
+    const num = parseInt(val, 10);
+    if (!isNaN(num) && num >= 1 && num <= totalPages) {
+      scrollToPage(num, true);
+    } else {
+      if (pageInput) pageInput.value = currentPage;
+    }
+  }
+  window.onPageInputChange = onPageInputChange;
+
+  function applyScaleChange() {
+    renderedPages.clear();
+    const targetPage = currentPage;
+    isProgrammaticScroll = true;
+
+    if (isFitWidth && pdfContainer) {
+      const availableWidth = Math.max(pdfContainer.clientWidth - 48, 280);
+      currentScale = Math.round((availableWidth / basePageWidth) * 100) / 100;
+      currentScale = Math.max(0.4, Math.min(currentScale, 2.5));
+    }
+
+    const scaledW = Math.floor(basePageWidth * currentScale);
+    const scaledH = Math.floor(basePageHeight * currentScale);
+    const pageGap = 24;
+
+    for (let p = 1; p <= totalPages; p++) {
+      const els = getPageElements(p);
+      if (els.container) {
+        els.container.style.width = scaledW + "px";
+        els.container.style.height = scaledH + "px";
+      }
+      if (els.canvas) {
+        els.canvas.style.width = scaledW + "px";
+        els.canvas.style.height = scaledH + "px";
+      }
+      if (els.textLayer) {
+        els.textLayer.style.width = scaledW + "px";
+        els.textLayer.style.height = scaledH + "px";
+        els.textLayer.style.setProperty('--scale-factor', currentScale);
+      }
+    }
+
+    // Force synchronous layout reflow so scrollHeight updates immediately
+    if (pagesContainer) {
+      void pagesContainer.offsetHeight;
+    }
+    if (pdfContainer) {
+      void pdfContainer.scrollHeight;
+    }
+
+    currentPage = targetPage;
+    updateControls();
+
+    if (pdfContainer) {
+      if (targetPage === totalPages) {
+        pdfContainer.scrollTop = pdfContainer.scrollHeight;
+      } else {
+        const targetScroll = Math.max(0, (targetPage - 1) * (scaledH + pageGap));
+        pdfContainer.scrollTop = targetScroll;
+      }
+    }
+
+    renderSinglePage(1);
+    if (targetPage !== 1) {
+      renderSinglePage(targetPage);
+    }
+    if (targetPage + 1 <= totalPages) renderSinglePage(targetPage + 1);
+    if (targetPage - 1 >= 1) renderSinglePage(targetPage - 1);
+
+    setTimeout(function() {
+      if (targetPage === totalPages && pdfContainer) {
+        pdfContainer.scrollTop = pdfContainer.scrollHeight;
+      }
+      currentPage = targetPage;
+      updateControls();
+      isProgrammaticScroll = false;
+    }, 300);
+  }
+
+  function zoomIn() {
+    isFitWidth = false;
+    currentScale = Math.min(Math.round((currentScale + 0.25) * 100) / 100, 2.0);
+    applyScaleChange();
+  }
+  window.zoomIn = zoomIn;
+
+  function zoomOut() {
+    isFitWidth = false;
+    currentScale = Math.max(Math.round((currentScale - 0.25) * 100) / 100, 0.5);
+    applyScaleChange();
+  }
+  window.zoomOut = zoomOut;
+
+  function fitWidth() {
+    isFitWidth = true;
+    applyScaleChange();
+  }
+  window.fitWidth = fitWidth;
+
+  function toggleFullscreen() {
+    const el = document.getElementById('pdfContainer');
+    if (!el) return;
+    if (document.fullscreenElement || document.webkitFullscreenElement) {
+      if (document.exitFullscreen) {
+        document.exitFullscreen();
+      } else if (document.webkitExitFullscreen) {
+        document.webkitExitFullscreen();
+      }
+    } else {
+      if (el.requestFullscreen) {
+        el.requestFullscreen().catch(() => {});
+      } else if (el.webkitRequestFullscreen) {
+        el.webkitRequestFullscreen();
+      }
+    }
+  }
+  window.toggleFullscreen = toggleFullscreen;
+
+  // --- Document-Wide In-PDF Search ---
+
+  function ensureDocumentText(callback) {
+    if (docPagesTextCache && docPagesTextCache.length === totalPages) {
+      callback(docPagesTextCache);
+      return;
+    }
+    if (!pdfDoc) return;
+    isExtractingText = true;
+
+    const promises = [];
+    for (let i = 1; i <= totalPages; i++) {
+      promises.push(
+        pdfDoc.getPage(i).then(function(page) {
+          return page.getTextContent().then(function(tc) {
+            return {
+              pageNum: i,
+              items: tc.items.map(function(item) { return item.str; })
+            };
+          });
+        })
+      );
+    }
+
+    Promise.all(promises).then(function(pages) {
+      docPagesTextCache = pages;
+      isExtractingText = false;
+      callback(docPagesTextCache);
+    }).catch(function(err) {
+      isExtractingText = false;
+      console.error('Error extracting text across document:', err);
+    });
+  }
+
+  function updateSearchUI() {
+    if (!searchStatus) return;
+    if (!currentSearchQuery) {
+      searchStatus.textContent = '0 of 0';
+      if (btnPrevMatch) btnPrevMatch.disabled = true;
+      if (btnNextMatch) btnNextMatch.disabled = true;
+      return;
+    }
+
+    if (searchMatches.length > 0) {
+      searchStatus.textContent = (currentMatchIndex + 1) + ' of ' + searchMatches.length;
+      if (btnPrevMatch) btnPrevMatch.disabled = false;
+      if (btnNextMatch) btnNextMatch.disabled = false;
+    } else {
+      searchStatus.textContent = 'No matches';
+      if (btnPrevMatch) btnPrevMatch.disabled = true;
+      if (btnNextMatch) btnNextMatch.disabled = true;
+    }
+  }
+
+  function clearSearchHighlights() {
+    const marks = document.querySelectorAll('.textLayer mark.pdf-highlight');
+    marks.forEach(function(m) {
+      const parent = m.parentNode;
+      if (parent) {
+        parent.replaceChild(document.createTextNode(m.textContent), m);
+        parent.normalize();
+      }
+    });
+  }
+
+  function performSearch(query) {
+    query = (query || "").trim();
+    currentSearchQuery = query;
+    window.currentSearchQuery = currentSearchQuery;
+    searchMatches = [];
+    currentMatchIndex = -1;
+
+    if (!query) {
+      updateSearchUI();
+      clearSearchHighlights();
+      return;
+    }
+
+    if (searchStatus) searchStatus.textContent = 'Searching...';
+
+    ensureDocumentText(function(pages) {
+      const queryLower = query.toLowerCase();
+      searchMatches = [];
+
+      pages.forEach(function(p) {
+        let ordinalOnPage = 0;
+        p.items.forEach(function(itemStr, itemIdx) {
+          const itemLower = itemStr.toLowerCase();
+          let pos = 0;
+          while (true) {
+            const foundIdx = itemLower.indexOf(queryLower, pos);
+            if (foundIdx === -1) break;
+            ordinalOnPage++;
+            searchMatches.push({
+              pageNum: p.pageNum,
+              itemIndex: itemIdx,
+              charIndex: foundIdx,
+              pageMatchOrdinal: ordinalOnPage
+            });
+            pos = foundIdx + queryLower.length;
+          }
+        });
+      });
+
+      window.searchMatches = searchMatches;
+
+      if (searchMatches.length > 0) {
+        let targetIndex = 0;
+        for (let i = 0; i < searchMatches.length; i++) {
+          if (searchMatches[i].pageNum >= currentPage) {
+            targetIndex = i;
+            break;
+          }
+        }
+        currentMatchIndex = targetIndex;
+        window.currentMatchIndex = currentMatchIndex;
+        updateSearchUI();
+
+        const match = searchMatches[currentMatchIndex];
+        scrollToPage(match.pageNum);
+        renderSinglePage(match.pageNum, function() {
+          highlightPageMatches(match.pageNum);
+        });
+      } else {
+        currentMatchIndex = -1;
+        window.currentMatchIndex = -1;
+        updateSearchUI();
+        clearSearchHighlights();
+      }
+    });
+  }
+  window.performSearch = performSearch;
+
+  function findNextMatch() {
+    if (searchMatches.length === 0) return;
+    currentMatchIndex = (currentMatchIndex + 1) % searchMatches.length;
+    window.currentMatchIndex = currentMatchIndex;
+    updateSearchUI();
+
+    const match = searchMatches[currentMatchIndex];
+    scrollToPage(match.pageNum);
+    renderSinglePage(match.pageNum, function() {
+      highlightPageMatches(match.pageNum);
+    });
+  }
+  window.findNextMatch = findNextMatch;
+
+  function findPrevMatch() {
+    if (searchMatches.length === 0) return;
+    currentMatchIndex = (currentMatchIndex - 1 + searchMatches.length) % searchMatches.length;
+    window.currentMatchIndex = currentMatchIndex;
+    updateSearchUI();
+
+    const match = searchMatches[currentMatchIndex];
+    scrollToPage(match.pageNum);
+    renderSinglePage(match.pageNum, function() {
+      highlightPageMatches(match.pageNum);
+    });
+  }
+  window.findPrevMatch = findPrevMatch;
+
+  let searchDebounceTimer = null;
+  function onSearchInput(val) {
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = setTimeout(function() {
+      performSearch(val);
+    }, 200);
+  }
+  window.onSearchInput = onSearchInput;
+
+  function handleSearchKey(e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (e.shiftKey) {
+        findPrevMatch();
+      } else {
+        if (searchMatches.length > 0) {
+          findNextMatch();
         } else {
-            el.requestFullscreen().catch(() => {});
+          performSearch(searchInput ? searchInput.value : '');
         }
+      }
+    } else if (e.key === 'Escape') {
+      closeSearch();
     }
+  }
+  window.handleSearchKey = handleSearchKey;
+
+  function toggleSearch() {
+    if (!searchBar) return;
+    if (searchBar.style.display === 'none') {
+      searchBar.style.display = 'block';
+      if (searchInput) {
+        searchInput.focus();
+        if (searchInput.value) {
+          performSearch(searchInput.value);
+        }
+      }
+    } else {
+      closeSearch();
+    }
+  }
+  window.toggleSearch = toggleSearch;
+
+  function closeSearch() {
+    if (searchBar) searchBar.style.display = 'none';
+    currentSearchQuery = '';
+    window.currentSearchQuery = '';
+    searchMatches = [];
+    window.searchMatches = [];
+    currentMatchIndex = -1;
+    window.currentMatchIndex = -1;
+    if (searchInput) searchInput.value = '';
+    updateSearchUI();
+    clearSearchHighlights();
+  }
+  window.closeSearch = closeSearch;
+
+  // Global Keyboard Shortcuts
+  document.addEventListener('keydown', function(e) {
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
+      e.preventDefault();
+      toggleSearch();
+      return;
+    }
+    if (e.key === 'Escape' && searchBar && searchBar.style.display !== 'none') {
+      e.preventDefault();
+      closeSearch();
+      return;
+    }
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (e.key === 'ArrowLeft') {
+      window.prevPage();
+    } else if (e.key === 'ArrowRight') {
+      window.nextPage();
+    }
+  });
+
+  // Fullscreen change listener to re-fit
+  document.addEventListener('fullscreenchange', function() {
+    if (isFitWidth && pdfDoc) {
+      setTimeout(function() { applyScaleChange(); }, 100);
+    }
+  });
+
+  // Window resize listener with debounce
+  let resizeTimer = null;
+  window.addEventListener('resize', function() {
+    if (isFitWidth && pdfDoc) {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(function() {
+        applyScaleChange();
+      }, 150);
+    }
+  });
+
+  // Initialize PDF.js if file is PDF
+  if (isPdf && window.pdfjsLib) {
+    const loadingTask = pdfjsLib.getDocument({
+      url: fileUrl,
+      cMapUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/',
+      cMapPacked: true,
+    });
+
+    loadingTask.promise.then(function(pdf) {
+      pdfDoc = pdf;
+      totalPages = pdf.numPages;
+      window.pdfDoc = pdf;
+      window.totalPages = totalPages;
+
+      pdfDoc.getPage(1).then(function(p1) {
+        const vp = p1.getViewport({ scale: 1.0 });
+        basePageWidth = vp.width;
+        basePageHeight = vp.height;
+
+        if (canvasWrapper) canvasWrapper.style.display = 'flex';
+        if (fallbackIframe) fallbackIframe.style.display = 'none';
+
+        setupAllPageContainers();
+        renderSinglePage(1);
+        if (totalPages > 1) {
+          renderSinglePage(2);
+        }
+      }).catch(function(err) {
+        console.error('Error fetching page 1 viewport:', err);
+      });
+    }).catch(function(err) {
+      console.warn('PDF.js loading failed, using native iframe fallback:', err);
+      if (canvasWrapper) canvasWrapper.style.display = 'none';
+      if (fallbackIframe) fallbackIframe.style.display = 'block';
+    });
+  }
+})();
 </script>
 {% endblock %}

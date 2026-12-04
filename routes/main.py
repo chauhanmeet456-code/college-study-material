@@ -316,7 +316,10 @@ def index():
         except Exception as exc:
             if not is_database_unavailable_error(exc):
                 raise
-            database_connection_unavailable = is_database_connection_error(exc)
+            connection_error = is_database_connection_error(exc)
+            if not connection_error and conn is not None:
+                conn.rollback()
+            database_connection_unavailable = connection_error
             if database_connection_unavailable:
                 g.database_unavailable = True
             logger.warning(
@@ -326,42 +329,52 @@ def index():
             )
             return fallback
 
-    announcements = timed_home_query(
-        'announcements', lambda: Announcement.get_all_active(limit=1), []
-    )
-    subjects = timed_home_query(
-        'subjects', lambda: Subject.get_homepage_list(limit=6), []
-    )
-    latest_materials = timed_home_query(
-        'latest materials', lambda: Material.get_latest(limit=6), []
-    )
-    featured_materials = timed_home_query(
-        'featured materials', lambda: Material.get_featured(limit=6), []
-    )
+    conn = timed_home_query('database connection', get_connection, None)
+
+    def timed_shared_query(name, callback, fallback):
+        if conn is None:
+            homepage_timings[name] = 0.0
+            return fallback
+        return timed_home_query(name, callback, fallback)
+
+    try:
+        announcements = timed_shared_query(
+            'announcements',
+            lambda: Announcement.get_all_active(limit=1, conn=conn),
+            [],
+        )
+        subjects = timed_shared_query(
+            'subjects',
+            lambda: Subject.get_homepage_list(limit=6, conn=conn),
+            [],
+        )
+        latest_materials = timed_shared_query(
+            'latest materials',
+            lambda: Material.get_latest(limit=6, conn=conn),
+            [],
+        )
+        featured_materials = timed_shared_query(
+            'featured materials',
+            lambda: Material.get_featured(limit=6, conn=conn),
+            [],
+        )
+        counts = timed_shared_query(
+            'counts', lambda: Material.get_homepage_counts(conn=conn), {}
+        )
+    finally:
+        if conn is not None:
+            return_started = time.perf_counter()
+            try:
+                conn.close()
+            finally:
+                homepage_timings['database connection return'] = (
+                    time.perf_counter() - return_started
+                ) * 1000
+
     total_materials = 0
     total_notes = 0
     total_students = 0
     total_subjects = subjects[0].get('total_subjects', 0) if subjects else 0
-
-    def get_homepage_counts():
-        conn = None
-        cursor = None
-        try:
-            conn = get_connection()
-            cursor = get_cursor(conn)
-            cursor.execute("""
-                SELECT
-                    (SELECT COUNT(*) FROM materials WHERE is_active = 1) as total_materials,
-                    (SELECT COUNT(*) FROM materials m JOIN categories c ON m.category_id = c.id WHERE c.name = 'Notes' AND m.is_active = 1) as total_notes,
-                    (SELECT COUNT(*) FROM users WHERE is_active = 1) as total_students
-            """)
-            return cursor.fetchone() or {}
-        finally:
-            close_cursor(cursor)
-            if conn:
-                conn.close()
-
-    counts = timed_home_query('counts', get_homepage_counts, {})
     total_materials = counts.get('total_materials') or 0
     total_notes = counts.get('total_notes') or 0
     total_students = counts.get('total_students') or 0
@@ -469,12 +482,14 @@ def material_details(material_id):
         from models.material import Favorite
         is_favorited = Favorite.is_favorited(current_user['id'], material_id)
     material['is_favorited'] = is_favorited
-    from utils.helpers import is_video_file
+    from utils.helpers import is_video_file, get_pdf_page_count
     is_video = is_video_file(material.get('file_name', ''))
     file_exists = material_file_exists(material)
+    disk_path, _ = resolve_material_disk_path(material)
+    page_count = get_pdf_page_count(disk_path) if file_exists and not is_video else None
     return render_template('material_details.html', material=material, subject=subject, current_user=current_user,
                            remaining_views=remaining_views, remaining_downloads=remaining_downloads,
-                           is_video=is_video, file_exists=file_exists,
+                           is_video=is_video, file_exists=file_exists, page_count=page_count,
                            meta_title='{} - StudyHub'.format(material['title']),
                            meta_description=(
                                material.get('description')
@@ -503,12 +518,13 @@ def view_material(material_id):
         remaining_views = max(
             0, Config.GUEST_VIEW_LIMIT - guest_view_count - 1
         )
-    from utils.helpers import is_video_file
+    from utils.helpers import is_video_file, get_pdf_page_count
     is_video = is_video_file(material.get('file_name', ''))
 
     disk_path, rel_path = resolve_material_disk_path(material)
     file_exists = material_file_exists(material)
     file_url = url_for('main.raw_material_file', material_id=material_id)
+    page_count = get_pdf_page_count(disk_path) if file_exists and not is_video else None
 
     return render_template(
         'pdf_viewer.html',
@@ -520,6 +536,7 @@ def view_material(material_id):
         rel_path=rel_path,
         file_url=file_url,
         file_exists=file_exists,
+        page_count=page_count,
         file_mime_type=mimetypes.guess_type(material.get('file_name') or '')[0]
         or 'application/octet-stream',
         meta_title=f"{material.get('title', 'Study Material')} - Viewer - StudyHub",
@@ -825,15 +842,25 @@ def syllabus_page():
 
 def _material_category_page(category_name, template_name):
     page = positive_query_int('page')
+    subject_id = request.args.get('subject_id', type=int) or request.args.get('subject', type=int)
+    selected_subject = None
+    if subject_id:
+        selected_subject = Subject.get_by_id(subject_id)
+        if not selected_subject:
+            subject_id = None
     materials, total = Material.get_by_category_name(
-        category_name, page=page, per_page=12
+        category_name, page=page, per_page=12, subject_id=subject_id
     )
+    all_subjects = Subject.get_all()
     return render_template(
         template_name,
         materials=materials,
         total=total,
         page=page,
         current_user=get_current_user(),
+        selected_subject=selected_subject,
+        all_subjects=all_subjects,
+        current_subject_id=subject_id,
     )
 
 @main_bp.route('/search')

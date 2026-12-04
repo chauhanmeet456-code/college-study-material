@@ -230,17 +230,19 @@ def dashboard():
             SELECT
                 (SELECT COUNT(*) FROM users WHERE is_active = 1) as total_students,
                 (SELECT COUNT(*) FROM subjects WHERE is_active = 1) as total_subjects,
-                (SELECT COUNT(*) FROM materials WHERE is_active = 1) as total_materials,
-                (SELECT COALESCE(SUM(download_count), 0) FROM materials) as total_downloads,
-                (SELECT COALESCE(SUM(view_count), 0) FROM materials) as total_views,
-                (SELECT COUNT(*) FROM materials m JOIN categories c ON c.id = m.category_id
-                    WHERE c.name = 'Notes' AND m.is_active = 1) as total_notes,
-                (SELECT COUNT(*) FROM materials m JOIN categories c ON c.id = m.category_id
-                    WHERE c.name = 'Assignment' AND m.is_active = 1) as total_assignments,
-                (SELECT COUNT(*) FROM materials m JOIN categories c ON c.id = m.category_id
-                    WHERE c.name = 'Book' AND m.is_active = 1) as total_books,
-                (SELECT COUNT(*) FROM materials m JOIN categories c ON c.id = m.category_id
-                    WHERE c.name = 'Practical' AND m.is_active = 1) as total_practicals
+                COUNT(CASE WHEN m.is_active = 1 THEN 1 END) as total_materials,
+                COALESCE(SUM(m.download_count), 0) as total_downloads,
+                COALESCE(SUM(m.view_count), 0) as total_views,
+                COUNT(CASE WHEN c.name = 'Notes' AND m.is_active = 1
+                    THEN 1 END) as total_notes,
+                COUNT(CASE WHEN c.name = 'Assignment' AND m.is_active = 1
+                    THEN 1 END) as total_assignments,
+                COUNT(CASE WHEN c.name = 'Book' AND m.is_active = 1
+                    THEN 1 END) as total_books,
+                COUNT(CASE WHEN c.name = 'Practical' AND m.is_active = 1
+                    THEN 1 END) as total_practicals
+            FROM materials m
+            LEFT JOIN categories c ON c.id = m.category_id
         """)
         row = cursor.fetchone()
     finally:

@@ -5,44 +5,80 @@
 {% endblock %}
 {% block content %}
 <div class="container py-4 fade-in">
-    <div class="card mb-4">
-        <div class="card-body">
-            <div class="d-flex align-items-center">
-                <div class="category-icon bg-primary bg-opacity-10 text-primary-custom me-3" style="margin:0;width:60px;height:60px;font-size:1.5rem;"><i class="fas fa-book"></i></div>
-                <div>
-                    <h1 class="h2 fw-bold mb-0">{{ subject.name }}</h1>
-                    <span class="badge bg-primary bg-opacity-10 text-primary-custom mt-1">{{ subject.code }}</span>
-                    <p class="text-muted mb-0 mt-2 small">{{ subject.description }}</p>
+    <!-- Subject Header -->
+    <div class="card mb-4 shadow-sm" style="border: 1px solid var(--border-color); border-radius: var(--radius-lg);">
+        <div class="card-body p-4">
+            <div class="d-flex align-items-start justify-content-between flex-wrap gap-3">
+                <div class="d-flex align-items-start gap-3">
+                    <span class="specimen-code fs-6 px-3 py-2 fw-semibold">{{ subject.code }}</span>
+                    <div>
+                        <h1 class="font-serif fw-normal mb-1" style="font-size: 2rem;">{{ subject.name }}</h1>
+                        <p class="text-secondary mb-0 small">{{ subject.description or 'Course curriculum resources, lecture notes, lab manuals and previous papers.' }}</p>
+                    </div>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <a href="{{ url_for('main.notes_page', subject_id=subject.id) }}" class="btn btn-outline-primary btn-sm">
+                        <i class="fas fa-note-sticky me-1" aria-hidden="true"></i>Browse Notes
+                    </a>
+                    <a href="{{ url_for('main.subjects') }}" class="btn btn-outline-secondary btn-sm">
+                        <i class="fas fa-arrow-left me-1" aria-hidden="true"></i>All Subjects
+                    </a>
                 </div>
             </div>
         </div>
     </div>
 
+    <!-- Category Tabs -->
     <ul class="nav nav-tabs tab-custom mb-4" id="categoryTabs" role="tablist" style="overflow-x: auto; flex-wrap: nowrap; -webkit-overflow-scrolling: touch;">
         <li class="nav-item" role="presentation">
-            <button class="nav-link active" id="all-tab" data-bs-toggle="tab" data-bs-target="#all" type="button">All</button>
+            <button class="nav-link {% if not current_category %}active{% endif %}" id="all-tab" data-bs-toggle="tab" data-bs-target="#all" type="button">All Materials ({{ materials|length }})</button>
         </li>
         {% for cat in categories %}
+            {% set cat_count = materials | selectattr('category_id', 'equalto', cat.id) | list | length %}
             <li class="nav-item" role="presentation">
-                <button class="nav-link {% if current_category == cat.name %}active{% endif %}" id="{{ cat.name|lower|replace(' ','-') }}-tab" data-bs-toggle="tab" data-bs-target="#{{ cat.name|lower|replace(' ','-') }}" type="button">{{ cat.name }}</button>
+                <button class="nav-link {% if current_category == cat.name %}active{% endif %}" id="{{ cat.name|lower|replace(' ','-') }}-tab" data-bs-toggle="tab" data-bs-target="#{{ cat.name|lower|replace(' ','-') }}" type="button">
+                    {{ cat.name }} {% if cat_count > 0 %}<span class="badge bg-secondary bg-opacity-25 text-body rounded-pill ms-1 font-mono" style="font-size:0.7rem;">{{ cat_count }}</span>{% endif %}
+                </button>
             </li>
         {% endfor %}
     </ul>
 
+    <!-- Tab Content -->
     <div class="tab-content" id="categoryTabContent">
+        <!-- All Tab -->
         <div class="tab-pane fade {% if not current_category %}show active{% endif %}" id="all" role="tabpanel">
             <div class="row g-3">
                 {% if materials %}
                     {% for material in materials %}
                         <div class="col-md-6 col-lg-4">
                             <div class="card material-card h-100">
-                                <div class="card-img-top"><i class="fas fa-file-alt"></i></div>
-                                <div class="card-body d-flex flex-column">
+                                <div class="card-doc-header">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="doc-type-pill">
+                                            {% if material.file_type == 'pdf' or material.file_name.endswith('.pdf') %}
+                                                <i class="fas fa-file-pdf text-danger" aria-hidden="true"></i> PDF
+                                            {% elif material.file_type == 'mp4' or material.file_name.endswith('.mp4') %}
+                                                <i class="fas fa-play-circle text-primary" aria-hidden="true"></i> VIDEO
+                                            {% else %}
+                                                <i class="fas fa-file-lines text-secondary" aria-hidden="true"></i> {{ material.file_type|upper or 'DOC' }}
+                                            {% endif %}
+                                        </span>
+                                        <span class="specimen-code">{{ subject.code }}</span>
+                                    </div>
+                                    <span class="doc-meta-badge"><i class="fas fa-eye me-1" aria-hidden="true"></i>{{ material.view_count }}</span>
+                                </div>
+                                <div class="card-body">
                                     <h5 class="card-title">{{ material.title }}</h5>
-                                    <p class="card-text small text-muted">{{ material.description[:80] }}{% if material.description|length > 80 %}...{% endif %}</p>
-                                    <div class="mt-auto d-flex justify-content-between align-items-center">
-                                        <small class="text-muted"><i class="fas fa-eye me-1"></i>{{ material.view_count }} views</small>
-                                        <a href="{{ url_for('main.material_details', material_id=material.id) }}" class="btn btn-primary btn-sm">View</a>
+                                    <p class="card-text">{{ material.description[:85] }}{% if material.description and material.description|length > 85 %}...{% endif %}</p>
+                                    <div class="card-footer-meta">
+                                        <div>
+                                            <span class="me-2"><i class="fas fa-arrow-down-to-bracket me-1" aria-hidden="true"></i>{{ material.download_count }}</span>
+                                            <span>{{ material.file_size|filesize }}</span>
+                                        </div>
+                                        <div class="d-flex gap-1">
+                                            <a href="{{ url_for('main.material_details', material_id=material.id) }}" class="btn btn-outline-primary btn-sm">Details</a>
+                                            <a href="{{ url_for('main.view_material', material_id=material.id) }}" class="btn btn-primary btn-sm" target="_blank"><i class="fas fa-eye me-1" aria-hidden="true"></i>View</a>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
@@ -50,12 +86,18 @@
                     {% endfor %}
                 {% else %}
                     <div class="col-12 text-center py-5">
-                        <i class="fas fa-inbox fs-1 text-muted mb-3"></i>
-                        <p class="text-muted">No materials found for this subject.</p>
+                        <div class="card p-5 border-dashed bg-transparent" style="border: 2px dashed var(--border-color); border-radius: var(--radius);">
+                            <i class="fas fa-folder-open fa-3x text-secondary opacity-50 mb-3" aria-hidden="true"></i>
+                            <h5 class="font-serif fw-normal mb-1">No materials found for this subject</h5>
+                            <p class="text-secondary small mb-3">Academic documents will appear here once uploaded.</p>
+                            <a href="{{ url_for('main.subjects') }}" class="btn btn-outline-primary btn-sm mx-auto">Back to Subjects Directory</a>
+                        </div>
                     </div>
                 {% endif %}
             </div>
         </div>
+
+        <!-- Individual Category Tabs -->
         {% for cat in categories %}
             <div class="tab-pane fade {% if current_category == cat.name %}show active{% endif %}" id="{{ cat.name|lower|replace(' ','-') }}" role="tabpanel">
                 <div class="row g-3">
@@ -64,13 +106,33 @@
                         {% for material in cat_materials %}
                             <div class="col-md-6 col-lg-4">
                                 <div class="card material-card h-100">
-                                    <div class="card-img-top"><i class="fas fa-file-alt"></i></div>
-                                    <div class="card-body d-flex flex-column">
+                                    <div class="card-doc-header">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <span class="doc-type-pill">
+                                                {% if material.file_type == 'pdf' or material.file_name.endswith('.pdf') %}
+                                                    <i class="fas fa-file-pdf text-danger" aria-hidden="true"></i> PDF
+                                                {% elif material.file_type == 'mp4' or material.file_name.endswith('.mp4') %}
+                                                    <i class="fas fa-play-circle text-primary" aria-hidden="true"></i> VIDEO
+                                                {% else %}
+                                                    <i class="fas fa-file-lines text-secondary" aria-hidden="true"></i> {{ material.file_type|upper or 'DOC' }}
+                                                {% endif %}
+                                            </span>
+                                            <span class="specimen-code">{{ subject.code }}</span>
+                                        </div>
+                                        <span class="doc-meta-badge"><i class="fas fa-eye me-1" aria-hidden="true"></i>{{ material.view_count }}</span>
+                                    </div>
+                                    <div class="card-body">
                                         <h5 class="card-title">{{ material.title }}</h5>
-                                        <p class="card-text small text-muted">{{ material.description[:80] }}{% if material.description|length > 80 %}...{% endif %}</p>
-                                        <div class="mt-auto d-flex justify-content-between align-items-center">
-                                            <small class="text-muted"><i class="fas fa-eye me-1"></i>{{ material.view_count }} views</small>
-                                            <a href="{{ url_for('main.material_details', material_id=material.id) }}" class="btn btn-primary btn-sm">View</a>
+                                        <p class="card-text">{{ material.description[:85] }}{% if material.description and material.description|length > 85 %}...{% endif %}</p>
+                                        <div class="card-footer-meta">
+                                            <div>
+                                                <span class="me-2"><i class="fas fa-arrow-down-to-bracket me-1" aria-hidden="true"></i>{{ material.download_count }}</span>
+                                                <span>{{ material.file_size|filesize }}</span>
+                                            </div>
+                                            <div class="d-flex gap-1">
+                                                <a href="{{ url_for('main.material_details', material_id=material.id) }}" class="btn btn-outline-primary btn-sm">Details</a>
+                                                <a href="{{ url_for('main.view_material', material_id=material.id) }}" class="btn btn-primary btn-sm" target="_blank"><i class="fas fa-eye me-1" aria-hidden="true"></i>View</a>
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
@@ -78,8 +140,14 @@
                         {% endfor %}
                     {% else %}
                         <div class="col-12 text-center py-5">
-                            <i class="fas fa-inbox fs-1 text-muted mb-3"></i>
-                            <p class="text-muted">No {{ cat.name|lower }} found for this subject.</p>
+                            <div class="card p-5 border-dashed bg-transparent" style="border: 2px dashed var(--border-color); border-radius: var(--radius);">
+                                <i class="fas fa-file-circle-xmark fa-3x text-secondary opacity-50 mb-3" aria-hidden="true"></i>
+                                <h5 class="font-serif fw-normal mb-1">No {{ cat.name|lower }} indexed for {{ subject.name }}</h5>
+                                <p class="text-secondary small mb-3">No documents in category "{{ cat.name }}" have been uploaded yet for this subject.</p>
+                                <button type="button" class="btn btn-outline-secondary btn-sm mx-auto" onclick="document.getElementById('all-tab').click();">
+                                    View All {{ subject.name }} Materials
+                                </button>
+                            </div>
                         </div>
                     {% endif %}
                 </div>

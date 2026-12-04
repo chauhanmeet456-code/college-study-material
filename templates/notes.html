@@ -1,27 +1,71 @@
 {% extends "base.html" %}
-{% block title %}Notes - StudyHub{% endblock %}
+{% block title %}{% if selected_subject %}{{ selected_subject.name }} Lecture Notes - StudyHub{% else %}Notes - StudyHub{% endif %}{% endblock %}
 {% block favicon %}
 <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicons/favicon-notes.svg') }}">
 {% endblock %}
 {% block content %}
 <div class="container py-4 fade-in">
-    <div class="text-center mb-5">
-        <div class="category-icon bg-primary bg-opacity-10 text-primary-custom mx-auto mb-3" style="width:70px;height:70px;font-size:1.75rem;"><i class="fas fa-sticky-note"></i></div>
-        <h1 class="fw-bold mb-2">Notes</h1>
-        <p class="text-muted">Browse all {{ total }} notes available</p>
+    <!-- Header -->
+    <div class="mb-4 pb-2 border-bottom">
+        <div class="d-inline-flex align-items-center gap-2 mb-2">
+            <span class="badge-category"><i class="fas fa-note-sticky me-1" aria-hidden="true"></i>LECTURE NOTES</span>
+            {% if selected_subject %}
+                <span class="specimen-code">{{ selected_subject.code }}</span>
+            {% endif %}
+            <span class="text-muted small font-mono">{{ total }} Document{% if total != 1 %}s{% endif %}</span>
+        </div>
+        <h1 class="font-serif fw-normal mb-2" style="font-size: 2.25rem;">
+            {% if selected_subject %}{{ selected_subject.name }} Notes{% else %}Lecture Notes{% endif %}
+        </h1>
+        <p class="text-secondary mb-3">
+            {% if selected_subject %}
+                Unit-wise lecture notes, classroom summaries, and study resources for {{ selected_subject.name }} ({{ selected_subject.code }}).
+            {% else %}
+                Curated, unit-wise handwritten and typed lecture notes indexed across curriculum disciplines.
+            {% endif %}
+        </p>
+
+        <!-- Subject Filter Pills -->
+        {% if all_subjects %}
+        <div class="d-flex align-items-center gap-2 flex-wrap pt-2">
+            <span class="small text-muted fw-semibold text-uppercase font-mono me-1" style="font-size: 0.72rem;">Filter by Subject:</span>
+            <a href="{{ url_for('main.notes_page') }}" class="btn btn-sm {% if not current_subject_id %}btn-primary{% else %}btn-outline-secondary{% endif %} rounded-pill px-3 py-1 font-mono" style="font-size: 0.78rem;">
+                All Subjects
+            </a>
+            {% for subj in all_subjects %}
+                <a href="{{ url_for('main.notes_page', subject_id=subj.id) }}" class="btn btn-sm {% if current_subject_id == subj.id %}btn-primary{% else %}btn-outline-secondary{% endif %} rounded-pill px-3 py-1 font-mono" style="font-size: 0.78rem;">
+                    {{ subj.code }} • {{ subj.name }}
+                </a>
+            {% endfor %}
+        </div>
+        {% endif %}
     </div>
+
+    <!-- Notes Grid -->
     <div class="row g-3">
         {% if materials %}
             {% for material in materials %}
                 <div class="col-md-6 col-lg-4">
                     <div class="card material-card h-100">
-                        <div class="card-img-top"><i class="fas fa-sticky-note"></i></div>
-                        <div class="card-body d-flex flex-column">
-                            <h5 class="card-title">{{ material.title }}</h5>
-                            <p class="card-text small text-muted">{{ material.description[:80] }}{% if material.description|length > 80 %}...{% endif %}</p>
-                            <div class="mt-auto d-flex justify-content-between align-items-center">
-                                <small class="text-muted"><i class="fas fa-eye me-1"></i>{{ material.view_count }} views</small>
-                                <a href="{{ url_for('main.material_details', material_id=material.id) }}" class="btn btn-primary btn-sm">View</a>
+                        <div class="card-doc-header">
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="doc-type-pill">{{ material.file_type or 'PDF' }}</span>
+                                <span class="specimen-code">{{ material.subject_code or (selected_subject.code if selected_subject else '') }}</span>
+                            </div>
+                            <span class="doc-meta-badge"><i class="fas fa-eye me-1" aria-hidden="true"></i>{{ material.view_count }}</span>
+                        </div>
+                        <div class="card-body">
+                            <h5 class="card-title">
+                                <i class="fas {% if material.file_type == 'pdf' or material.file_name.endswith('.pdf') %}fa-file-pdf text-danger{% else %}fa-file-lines text-primary{% endif %} me-1" aria-hidden="true"></i>
+                                {{ material.title }}
+                            </h5>
+                            <p class="card-text">{{ material.description[:90] }}{% if material.description and material.description|length > 90 %}...{% endif %}</p>
+                            <div class="card-footer-meta">
+                                <span><i class="fas fa-arrow-down-to-bracket me-1" aria-hidden="true"></i>{{ material.download_count }} downloads</span>
+                                <div class="d-flex gap-2">
+                                    <a href="{{ url_for('main.material_details', material_id=material.id) }}" class="btn btn-outline-primary btn-sm">Details</a>
+                                    <a href="{{ url_for('main.view_material', material_id=material.id) }}" class="btn btn-primary btn-sm" target="_blank"><i class="fas fa-eye me-1" aria-hidden="true"></i>View</a>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -29,8 +73,30 @@
             {% endfor %}
         {% else %}
             <div class="col-12 text-center py-5">
-                <i class="fas fa-inbox fs-1 text-muted mb-3"></i>
-                <p class="text-muted">No notes available yet.</p>
+                <div class="card p-5 border-dashed bg-transparent shadow-none" style="border: 2px dashed var(--border-color); border-radius: var(--radius);">
+                    <i class="fas fa-file-circle-question fa-3x text-secondary opacity-50 mb-3 d-block" aria-hidden="true"></i>
+                    {% if selected_subject %}
+                        <h4 class="font-serif fw-normal mb-2">No lecture notes currently available for {{ selected_subject.name }}</h4>
+                        <p class="text-secondary small mx-auto mb-4" style="max-width: 480px;">
+                            We haven't uploaded unit lecture notes for <strong>{{ selected_subject.name }} ({{ selected_subject.code }})</strong> yet. You can explore all other academic assets or clear the filter to see notes from other disciplines.
+                        </p>
+                        <div class="d-flex justify-content-center gap-2 flex-wrap">
+                            <a href="{{ url_for('main.subject_details', subject_id=selected_subject.id) }}" class="btn btn-primary btn-sm">
+                                <i class="fas fa-folder-open me-1" aria-hidden="true"></i>View All {{ selected_subject.name }} Materials
+                            </a>
+                            <a href="{{ url_for('main.notes_page') }}" class="btn btn-outline-secondary btn-sm">
+                                <i class="fas fa-list me-1" aria-hidden="true"></i>Browse All Notes
+                            </a>
+                            <a href="{{ url_for('main.subjects') }}" class="btn btn-outline-secondary btn-sm">
+                                <i class="fas fa-book me-1" aria-hidden="true"></i>All Subjects
+                            </a>
+                        </div>
+                    {% else %}
+                        <h4 class="font-serif fw-normal mb-2">No notes available yet</h4>
+                        <p class="text-secondary small mb-3">Check back soon as new materials are indexed regularly.</p>
+                        <a href="{{ url_for('main.subjects') }}" class="btn btn-primary btn-sm">Browse Subjects Directory</a>
+                    {% endif %}
+                </div>
             </div>
         {% endif %}
     </div>

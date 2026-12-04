@@ -1,5 +1,6 @@
 import logging
 import hashlib
+import ipaddress
 import json
 import os
 import time
@@ -7,6 +8,7 @@ import uuid
 import re
 from datetime import datetime, timedelta
 from functools import lru_cache
+from urllib.parse import urlsplit, urlunsplit
 
 _session_logger = logging.getLogger('studyhub.session')
 _app_logger = logging.getLogger('studyhub.app')
@@ -26,6 +28,7 @@ from flask import (
 )
 from markupsafe import Markup
 import pymysql
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from config import Config
 from models.session import UserSession, hash_session_token
@@ -114,6 +117,11 @@ def create_app():
     app.config['SESSION_COOKIE_HTTPONLY'] = True
     app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
     app.config['SESSION_COOKIE_SECURE'] = Config.SESSION_COOKIE_SECURE
+    app.config['REMEMBER_COOKIE_HTTPONLY'] = True
+    app.config['REMEMBER_COOKIE_SAMESITE'] = 'Lax'
+    app.config['REMEMBER_COOKIE_SECURE'] = Config.SESSION_COOKIE_SECURE
+    app.config['FORCE_HTTPS'] = Config.FORCE_HTTPS
+    app.config['PREFERRED_URL_SCHEME'] = Config.PREFERRED_URL_SCHEME
     init_google_oauth(app)
 
     os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
@@ -125,7 +133,8 @@ def create_app():
 
     # Apply additive schema updates. Connectivity and missing-schema failures
     # are logged without preventing startup; unexpected errors remain visible.
-    if not ensure_schema_extensions():
+    schema_extensions_ready = ensure_schema_extensions()
+    if Config.RUN_SCHEMA_EXTENSIONS and not schema_extensions_ready:
         _app_logger.error(
             "One or more database schema extensions could not be initialized."
         )
@@ -164,6 +173,38 @@ def create_app():
             return {"settings": {}}
 
     app.jinja_env.filters['plain_meta'] = clean_meta_description
+
+    @app.before_request
+    def enforce_https_redirect():
+        """Redirect plain HTTP requests to HTTPS when HTTPS enforcement is enabled."""
+        if not current_app.config.get('FORCE_HTTPS'):
+            return None
+        if request.is_secure:
+            return None
+        if request.path == '/healthz':
+            return None
+
+        try:
+            parsed = urlsplit(request.url)
+        except ValueError:
+            return None
+        if parsed.scheme != 'http' or not parsed.hostname:
+            return None
+
+        hostname = parsed.hostname.lower()
+        try:
+            is_loopback = ipaddress.ip_address(hostname).is_loopback
+        except ValueError:
+            is_loopback = hostname == 'localhost'
+        if is_loopback:
+            return None
+
+        port = parsed.port
+        host = f'[{hostname}]' if ':' in hostname else hostname
+        netloc = host if port in (None, 80) else f'{host}:{port}'
+        https_url = urlunsplit(('https', netloc, parsed.path or '/', parsed.query, ''))
+        status_code = 301 if request.method in ('GET', 'HEAD') else 308
+        return redirect(https_url, code=status_code)
 
     @app.before_request
     def log_request_time():
@@ -213,6 +254,15 @@ def create_app():
         if start is not None:
             duration_ms = (time.time() - start) * 1000
             metrics = getattr(g, 'database_metrics', {})
+            pool_metrics = {
+                key: value
+                for key, value in metrics.items()
+                if key.startswith((
+                    'pool_checkout_', 'connection_create_',
+                    'connection_reuse_', 'health_check_',
+                    'connection_reset_', 'connection_rollback_',
+                ))
+            }
             if duration_ms >= 1000:
                 _app_logger.warning(
                     'slow_request request_id=%s method=%s endpoint=%s status=%s '
@@ -220,6 +270,7 @@ def create_app():
                     'db_queries=%s db_execute_ms=%.1f db_fetches=%s '
                     'db_fetch_ms=%.1f db_query_ms=%.1f db_slowest_ms=%.1f '
                     'db_slowest_operation=%s db_slowest_query=%s '
+                    'db_pool_metrics=%s '
                     'template_timings=%s storage_timings=%s '
                     'response_bytes=%s homepage_timings=%s',
                     getattr(g, 'request_id', 'unknown'),
@@ -237,6 +288,7 @@ def create_app():
                     metrics.get('slowest_query_ms', 0.0),
                     metrics.get('slowest_operation', 'none'),
                     metrics.get('slowest_query', 'none'),
+                    json.dumps(pool_metrics, sort_keys=True),
                     json.dumps(getattr(g, 'template_timings', {}), sort_keys=True),
                     json.dumps(getattr(g, 'storage_timings', {}), sort_keys=True),
                     response.content_length,
@@ -247,9 +299,14 @@ def create_app():
     @app.after_request
     def add_security_headers(response):
         apply_security_headers(response)
-        if Config.IS_RENDER:
+        if request.is_secure and (
+            current_app.config.get('IS_RENDER')
+            or current_app.config.get('FORCE_HTTPS')
+            or current_app.config.get('SESSION_COOKIE_SECURE')
+        ):
             response.headers.setdefault(
-                'Strict-Transport-Security', 'max-age=31536000'
+                'Strict-Transport-Security',
+                'max-age=31536000; includeSubDomains',
             )
         return response
 
@@ -495,7 +552,37 @@ def create_app():
         except (AttributeError, ValueError):
             return str(value)
 
+    @app.template_filter("filesize")
+    def format_size_filter(value):
+        from utils.helpers import format_file_size
+        return format_file_size(value)
+
+    app.wsgi_app = _ConditionalProxyFix(app.wsgi_app, app)
     return app
+
+
+class _ConditionalProxyFix:
+    """Apply Werkzeug ProxyFix when running behind Render or trusted proxy headers."""
+
+    def __init__(self, wsgi_app, flask_app):
+        self._raw_app = wsgi_app
+        self._flask_app = flask_app
+        self._proxy_app = ProxyFix(
+            wsgi_app,
+            x_for=1,
+            x_proto=1,
+            x_host=1,
+            x_port=1,
+            x_prefix=1,
+        )
+
+    def __call__(self, environ, start_response):
+        if (
+            self._flask_app.config.get('IS_RENDER')
+            or self._flask_app.config.get('TRUST_PROXY_HEADERS')
+        ):
+            return self._proxy_app(environ, start_response)
+        return self._raw_app(environ, start_response)
 
 
 # ---------------------------------------------------------------------------

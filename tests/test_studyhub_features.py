@@ -27,12 +27,14 @@ def feature_app(tmp_path_factory):
         'USE_SQLITE': Config.USE_SQLITE,
         'USE_POSTGRES': Config.USE_POSTGRES,
         'SQLITE_DB': Config.SQLITE_DB,
+        'RUN_SCHEMA_EXTENSIONS': Config.RUN_SCHEMA_EXTENSIONS,
         'SECRET_KEY': Config.SECRET_KEY,
         'SESSION_COOKIE_SECURE': Config.SESSION_COOKIE_SECURE,
     }
     Config.USE_SQLITE = True
     Config.USE_POSTGRES = False
     Config.SQLITE_DB = str(tmp_path_factory.mktemp('studyhub') / 'features.sqlite')
+    Config.RUN_SCHEMA_EXTENSIONS = True
     Config.SECRET_KEY = 'test-secret-key'
     Config.SESSION_COOKIE_SECURE = False
 
@@ -494,6 +496,227 @@ def test_homepage_renders_six_subjects_from_database(feature_app):
     assert 'Homepage Alpha 07' not in subjects_section
     assert 'Mathematics' not in subjects_section
     assert 'Homepage Zulu' not in subjects_section
+
+
+def test_homepage_shared_connection_preserves_data_and_counts(
+    feature_app, monkeypatch,
+):
+    from models.material import Material
+    from models.message import Announcement
+    from models.settings import Settings
+    import routes.main as main_routes
+
+    expected_announcements = Announcement.get_all_active(limit=1)
+    expected_subjects = Subject.get_homepage_list(limit=6)
+    expected_latest = Material.get_latest(limit=6)
+    expected_featured = Material.get_featured(limit=6)
+
+    conn = get_connection()
+    cursor = get_cursor(conn)
+    cursor.execute("""
+        SELECT
+            (SELECT COUNT(*) FROM materials WHERE is_active = 1)
+                AS total_materials,
+            (SELECT COUNT(*) FROM materials m
+                JOIN categories c ON m.category_id = c.id
+                WHERE c.name = 'Notes' AND m.is_active = 1)
+                AS total_notes,
+            (SELECT COUNT(*) FROM users WHERE is_active = 1)
+                AS total_students
+    """)
+    expected_counts = dict(cursor.fetchone())
+    close_cursor(cursor)
+    conn.close()
+
+    conn = get_connection()
+    try:
+        actual_shared = {
+            'announcements': Announcement.get_all_active(limit=1, conn=conn),
+            'subjects': Subject.get_homepage_list(limit=6, conn=conn),
+            'latest': Material.get_latest(limit=6, conn=conn),
+            'featured': Material.get_featured(limit=6, conn=conn),
+            'counts': Material.get_homepage_counts(conn=conn),
+        }
+    finally:
+        conn.close()
+
+    assert [dict(row) for row in actual_shared['announcements']] == [
+        dict(row) for row in expected_announcements
+    ]
+    assert [dict(row) for row in actual_shared['subjects']] == [
+        dict(row) for row in expected_subjects
+    ]
+    assert [dict(row) for row in actual_shared['latest']] == [
+        dict(row) for row in expected_latest
+    ]
+    assert [dict(row) for row in actual_shared['featured']] == [
+        dict(row) for row in expected_featured
+    ]
+    assert dict(actual_shared['counts']) == expected_counts
+
+    acquisitions = []
+    real_get_connection = main_routes.get_connection
+    monkeypatch.setattr(
+        main_routes,
+        'get_connection',
+        lambda: (acquisitions.append(True), real_get_connection())[1],
+    )
+    monkeypatch.setattr(Settings, 'get_all', lambda: {})
+
+    response = feature_app.test_client().get('/')
+
+    assert response.status_code == 200
+    assert acquisitions == [True]
+    html = response.get_data(as_text=True)
+    for row in expected_announcements:
+        assert row['title'] in html
+    for row in expected_subjects:
+        assert row['name'] in html
+    for row in expected_latest + expected_featured:
+        assert row['title'] in html
+    homepage_counts = re.findall(
+        r'<div class="stat-number tabular-nums">(.*?)</div>',
+        html,
+    )
+    assert homepage_counts == [
+        str(expected_subjects[0]['total_subjects'] if expected_subjects else 0),
+        str(expected_counts['total_materials']),
+        str(expected_counts['total_notes']),
+        str(expected_counts['total_students']),
+    ]
+
+
+def test_homepage_resets_shared_connection_after_optional_query_error(
+    feature_app, monkeypatch,
+):
+    import routes.main as main_routes
+    from models.message import Announcement
+    from models.settings import Settings
+
+    class TrackingConnection:
+        def __init__(self, connection):
+            self.connection = connection
+            self.rollback_count = 0
+
+        def cursor(self):
+            return self.connection.cursor()
+
+        def rollback(self):
+            self.rollback_count += 1
+            self.connection.rollback()
+
+        def close(self):
+            self.connection.close()
+
+    def missing_announcements(**_kwargs):
+        raise sqlite3.OperationalError('no such table: announcements')
+
+    connection = TrackingConnection(get_connection())
+    monkeypatch.setattr(main_routes, 'get_connection', lambda: connection)
+    monkeypatch.setattr(Announcement, 'get_all_active', missing_announcements)
+    monkeypatch.setattr(Settings, 'get_all', lambda: {})
+
+    response = feature_app.test_client().get('/')
+
+    assert response.status_code == 200
+    assert 'Mathematics' in response.get_data(as_text=True)
+    assert connection.rollback_count == 1
+
+
+def test_admin_dashboard_aggregates_preserve_material_metrics(
+    feature_app, monkeypatch,
+):
+    from models.settings import Settings
+    import routes.admin as admin_routes
+
+    marker = 'Dashboard metric parity'
+    conn = get_connection()
+    cursor = get_cursor(conn)
+    cursor.executemany(
+        "INSERT INTO materials "
+        "(title, subject_id, category_id, is_active, download_count, view_count) "
+        "VALUES (?, 1, ?, ?, ?, ?)",
+        [
+            (marker + ' note', 1, 1, 5, 7),
+            (marker + ' assignment', 2, 1, 3, 11),
+            (marker + ' book', 3, 1, 13, 17),
+            (marker + ' practical', 4, 1, 19, 23),
+            (marker + ' inactive note', 1, 0, 101, 103),
+        ],
+    )
+    conn.commit()
+    close_cursor(cursor)
+    conn.close()
+
+    try:
+        conn = get_connection()
+        cursor = get_cursor(conn)
+        cursor.execute("""
+            SELECT
+                (SELECT COUNT(*) FROM users WHERE is_active = 1)
+                    AS total_students,
+                (SELECT COUNT(*) FROM subjects WHERE is_active = 1)
+                    AS total_subjects,
+                (SELECT COUNT(*) FROM materials WHERE is_active = 1)
+                    AS total_materials,
+                (SELECT COALESCE(SUM(download_count), 0) FROM materials)
+                    AS total_downloads,
+                (SELECT COALESCE(SUM(view_count), 0) FROM materials)
+                    AS total_views,
+                (SELECT COUNT(*) FROM materials m JOIN categories c
+                    ON c.id = m.category_id
+                    WHERE c.name = 'Notes' AND m.is_active = 1)
+                    AS total_notes,
+                (SELECT COUNT(*) FROM materials m JOIN categories c
+                    ON c.id = m.category_id
+                    WHERE c.name = 'Assignment' AND m.is_active = 1)
+                    AS total_assignments,
+                (SELECT COUNT(*) FROM materials m JOIN categories c
+                    ON c.id = m.category_id
+                    WHERE c.name = 'Book' AND m.is_active = 1)
+                    AS total_books,
+                (SELECT COUNT(*) FROM materials m JOIN categories c
+                    ON c.id = m.category_id
+                    WHERE c.name = 'Practical' AND m.is_active = 1)
+                    AS total_practicals
+        """)
+        expected = dict(cursor.fetchone())
+        close_cursor(cursor)
+        conn.close()
+
+        monkeypatch.setattr(
+            admin_routes, 'get_current_admin', lambda: {'name': 'Test Admin'}
+        )
+        monkeypatch.setattr(Settings, 'get_all', lambda: {})
+        client = feature_app.test_client()
+        with client.session_transaction() as current:
+            current['admin_id'] = 1
+        response = client.get('/admin/dashboard')
+    finally:
+        conn = get_connection()
+        cursor = get_cursor(conn)
+        cursor.execute("DELETE FROM materials WHERE title LIKE ?", (marker + '%',))
+        conn.commit()
+        close_cursor(cursor)
+        conn.close()
+
+    assert response.status_code == 200
+    dashboard_counts = re.findall(
+        r'<div class="stat-number">\s*(.*?)\s*</div>',
+        response.get_data(as_text=True),
+        re.DOTALL,
+    )
+    assert dashboard_counts == [
+        str(expected['total_students']),
+        str(expected['total_subjects']),
+        str(expected['total_materials']),
+        str(expected['total_notes']),
+        str(expected['total_assignments']),
+        str(expected['total_books']),
+        str(expected['total_practicals']),
+        str(expected['total_downloads']),
+        str(expected['total_views']),
+    ]
 
 
 def test_head_homepage_skips_database_and_matches_get_headers(
@@ -1522,6 +1745,7 @@ def test_slow_request_log_includes_render_database_and_response_metrics(
     assert 'db_execute_ms=' in log
     assert 'db_fetches=' in log
     assert 'db_fetch_ms=' in log
+    assert 'db_pool_metrics=' in log
     assert 'template_timings=' in log
     assert 'storage_timings=' in log
     assert 'response_bytes=2' in log

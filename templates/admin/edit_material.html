@@ -1,6 +1,7 @@
-{% extends "admin/base.html" %} {% block title %}Edit Material - Admin{%
-endblock %} {% block page_title %}Edit Material{% endblock %} {% block extra_js
-%}
+{% extends "admin/base.html" %}
+{% block title %}Edit Material - Admin StudyHub{% endblock %}
+{% block page_title %}Edit Document{% endblock %}
+{% block extra_js %}
 <script>
   document.addEventListener("DOMContentLoaded", function () {
     const fileInput = document.getElementById("file");
@@ -31,150 +32,112 @@ endblock %} {% block page_title %}Edit Material{% endblock %} {% block extra_js
     }
   });
 </script>
-{% endblock %} {% block content %}
-<div class="row justify-content-center">
+{% endblock %}
+{% block content %}
+<div class="row justify-content-center fade-in">
   <div class="col-lg-8">
-    <div class="card">
-      <div class="card-body">
-        <form
-          method="POST"
-          action="{{ url_for('admin.edit_material', material_id=material.id) }}"
-          enctype="multipart/form-data"
-          novalidate
-        >
-                {{ csrf_input() }}
+    <div class="mb-3">
+      <a href="{{ url_for('admin.materials_list') }}" class="btn btn-sm btn-link text-secondary text-decoration-none p-0">
+        <i class="fas fa-arrow-left me-1" aria-hidden="true"></i>Back to Materials Library
+      </a>
+    </div>
+
+    <div class="card shadow-sm">
+      <div class="card-header bg-transparent py-3 border-bottom d-flex align-items-center gap-2">
+        <i class="fas fa-edit text-primary-custom" aria-hidden="true"></i>
+        <h1 class="h6 fw-semibold mb-0">Modify Document: {{ material.title }}</h1>
+      </div>
+      <div class="card-body p-4">
+        <form method="POST" action="{{ url_for('admin.edit_material', material_id=material.id) }}" enctype="multipart/form-data" novalidate>
+          {{ csrf_input() }}
           <div class="mb-3">
-            <label for="title" class="form-label"
-              >Title <span class="text-danger">*</span></label
-            >
-            <input
-              type="text"
-              class="form-control"
-              id="title"
-              name="title"
-              value="{{ material.title }}"
-              required
-              autofocus
-            />
+            <label for="title" class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.03em;">
+              Document Title <span class="text-danger">*</span>
+            </label>
+            <input type="text" class="form-control" id="title" name="title" value="{{ material.title }}" required autofocus />
           </div>
+
           <div class="mb-3">
-            <label for="description" class="form-label">Description</label>
-            <textarea
-              class="form-control"
-              id="description"
-              name="description"
-              rows="3"
-            >
-{{ material.description }}</textarea
-            >
+            <label for="description" class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.03em;">
+              Document Summary
+            </label>
+            <textarea class="form-control" id="description" name="description" rows="3">{{ material.description }}</textarea>
           </div>
-          <div class="mb-3">
-            <label for="subject_id" class="form-label"
-              >Subject <span class="text-danger">*</span></label
-            >
-            <select
-              class="form-select"
-              id="subject_id"
-              name="subject_id"
-              required
-            >
-              <option value="">Select Subject</option>
-              {% for s in all_subjects %}
-              <option
-                value="{{ s.id }}"
-                {% if material.subject_id == s.id %}selected{% endif %}
-              >
-                {{ s.name }}
-              </option>
-              {% endfor %}
-            </select>
-          </div>
-          <div class="mb-3">
-            <label for="category_id" class="form-label"
-              >Category <span class="text-danger">*</span></label
-            >
-            <select
-              class="form-select"
-              id="category_id"
-              name="category_id"
-              required
-            >
-              <option value="">Select Category</option>
-              {% for c in all_categories %}
-              <option
-                value="{{ c.id }}"
-                {% if material.category_id == c.id %}selected{% endif %}
-              >
-                {{ c.name }}
-              </option>
-              {% endfor %}
-            </select>
-          </div>
-          <div class="mb-3">
-            <label class="form-label">Current File</label>
-            <div class="d-flex align-items-center gap-2">
-              <i class="fas fa-file text-primary"></i>
-              <span>{{ material.file_name }}</span>
-              <span class="badge bg-light text-dark"
-                >{{ material.file_size|default(0)|filesizeformat }}</span
-              >
+
+          <div class="row g-3 mb-3">
+            <div class="col-md-6">
+              <label for="subject_id" class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.03em;">
+                Course Subject <span class="text-danger">*</span>
+              </label>
+              <select class="form-select font-mono" id="subject_id" name="subject_id" required>
+                <option value="">Select Subject</option>
+                {% for s in all_subjects %}
+                <option value="{{ s.id }}" {% if material.subject_id == s.id %}selected{% endif %}>{{ s.name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label for="category_id" class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.03em;">
+                Material Classification <span class="text-danger">*</span>
+              </label>
+              <select class="form-select font-mono" id="category_id" name="category_id" required>
+                <option value="">Select Category</option>
+                {% for c in all_categories %}
+                <option value="{{ c.id }}" {% if material.category_id == c.id %}selected{% endif %}>{{ c.name }}</option>
+                {% endfor %}
+              </select>
             </div>
           </div>
-          <div class="mb-3">
-            <label for="file" class="form-label">Replace File (optional)</label>
+
+          <!-- Existing File Status & Replace Payload -->
+          <div class="mb-4 p-3 border rounded bg-body">
+            <label class="form-label text-secondary small fw-semibold text-uppercase d-block mb-1" style="letter-spacing:0.03em;">
+              Attached File Payload
+            </label>
+            <div class="d-flex align-items-center gap-2 mb-2 font-mono small text-secondary">
+              <i class="fas fa-file-check text-primary-custom" aria-hidden="true"></i>
+              <span>Current file format: <strong class="text-body">{{ material.file_type|upper }}</strong> ({{ material.file_size|default(0)|filesizeformat }})</span>
+            </div>
             <input type="file" class="form-control" id="file" name="file" />
-            <div id="fileName" class="mt-2 fw-semibold"></div>
-            <div id="fileSize" class="small text-muted"></div>
+            <div id="fileName" class="mt-2 fw-semibold font-mono small text-body"></div>
+            <div id="fileSize" class="small text-muted font-mono"></div>
             <div id="uploadProgress" class="mt-2" style="display: none">
-              <div class="progress-bar-custom">
-                <div
-                  class="progress-fill bg-primary"
-                  id="progressBar"
-                  style="width: 0%"
-                ></div>
+              <div class="progress" style="height: 6px; background-color: var(--border-color);">
+                <div class="progress-bar bg-primary" id="progressBar" role="progressbar" style="width: 0%"></div>
               </div>
             </div>
-            <div class="form-text">
-              <strong>Allowed file types:</strong> PDF, DOC, DOCX, PPT, PPTX,
-              ZIP, TXT
+            <small class="text-muted d-block mt-2">Leave file field empty to retain the existing uploaded document.</small>
+          </div>
+
+          <div class="row g-3 mb-4">
+            <div class="col-md-6">
+              <div class="p-3 border rounded h-100 d-flex align-items-center">
+                <div class="form-check form-switch mb-0">
+                  <input class="form-check-input" type="checkbox" id="is_featured" name="is_featured" value="1" {% if material.is_featured %}checked{% endif %} />
+                  <label class="form-check-label fw-semibold text-body ms-2" for="is_featured">
+                    Mark as Featured Document
+                  </label>
+                </div>
+              </div>
+            </div>
+            <div class="col-md-6">
+              <div class="p-3 border rounded h-100">
+                <label for="is_active" class="form-label text-secondary small fw-semibold text-uppercase mb-1" style="letter-spacing:0.03em;">Publication Status</label>
+                <select class="form-select font-mono" id="is_active" name="is_active">
+                  <option value="1" {% if material.is_active %}selected{% endif %}>Active (Published)</option>
+                  <option value="0" {% if not material.is_active %}selected{% endif %}>Inactive (Hidden)</option>
+                </select>
+              </div>
             </div>
           </div>
-          <div class="mb-3 form-check form-switch">
-            <input
-              class="form-check-input"
-              type="checkbox"
-              id="is_featured"
-              name="is_featured"
-              value="1"
-              {% if material.is_featured %}checked{% endif %}
-            />
-            <label class="form-check-label" for="is_featured"
-              >Featured Material</label
-            >
-          </div>
-          <div class="mb-3">
-            <label for="is_active" class="form-label">Status</label>
-            <select class="form-select" id="is_active" name="is_active">
-              <option value="1" {% if material.is_active %}selected{% endif %}>
-                Active
-              </option>
-              <option
-                value="0"
-              {% if not material.is_active %}selected{% endif %}
-              >
-                Inactive
-              </option>
-            </select>
-          </div>
-          <div class="d-flex gap-2">
+
+          <div class="d-flex gap-2 pt-2 border-top">
             <button type="submit" class="btn btn-primary">
-              <i class="fas fa-save me-2"></i>Update Material
+              <i class="fas fa-save me-1" aria-hidden="true"></i>Save Document Changes
             </button>
-            <a
-              href="{{ url_for('admin.materials_list') }}"
-              class="btn btn-outline-secondary"
-              >Cancel</a
-            >
+            <a href="{{ url_for('admin.materials_list') }}" class="btn btn-outline-secondary">
+              Cancel
+            </a>
           </div>
         </form>
       </div>

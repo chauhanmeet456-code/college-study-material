@@ -1,213 +1,141 @@
 {% extends "base.html" %}
-{% block title %}Contact Us - StudyHub{% endblock %}
+{% block title %}Contact &amp; Inquiries - StudyHub{% endblock %}
 {% block favicon %}
 <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicons/favicon-contact.svg') }}">
 {% endblock %}
-{% block extra_css %}
-<style>
-    .contact-info-card {
-        background-color: var(--bg-card);
-        border: 1px solid var(--border-color);
-        border-radius: var(--radius-lg);
-        padding: 1.5rem;
-        box-shadow: var(--shadow);
-        height: 100%;
-        transition: all 0.3s ease;
-    }
-    .contact-info-card:hover {
-        box-shadow: var(--shadow-md);
-        transform: translateY(-2px);
-    }
-    .contact-icon {
-        width: 50px;
-        height: 50px;
-        border-radius: var(--radius-lg);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 1.25rem;
-        margin: 0 auto 0.75rem;
-    }
-    .contact-info-card .info-label {
-        font-size: 0.75rem;
-        text-transform: uppercase;
-        letter-spacing: 0.5px;
-        color: var(--text-muted);
-        font-weight: 600;
-        margin-bottom: 0.25rem;
-    }
-    .contact-info-card .info-value {
-        font-size: 1.05rem;
-        font-weight: 600;
-        color: var(--text-primary);
-        word-break: break-word;
-    }
-    .map-container {
-        border-radius: var(--radius-lg);
-        overflow: hidden;
-        box-shadow: var(--shadow);
-        border: 1px solid var(--border-color);
-        background-color: var(--bg-card);
-    }
-    .map-iframe-wrapper {
-        position: relative;
-        width: 100%;
-        height: 0;
-        padding-bottom: 75%;
-        min-height: 300px;
-    }
-    .map-iframe-wrapper iframe {
-        position: absolute;
-        top: 0;
-        left: 0;
-        width: 100%;
-        height: 100%;
-        border: 0;
-    }
-    .get-directions-btn {
-        background-color: var(--primary);
-        border-color: var(--primary);
-        font-weight: 500;
-        padding: 0.6rem 1.5rem;
-        border-radius: var(--radius);
-        transition: all 0.2s ease;
-    }
-    .get-directions-btn:hover {
-        background-color: var(--primary-dark);
-        border-color: var(--primary-dark);
-        transform: translateY(-1px);
-        box-shadow: var(--shadow-md);
-    }
-    @media (max-width: 768px) {
-        .map-iframe-wrapper {
-            padding-bottom: 100%;
-            min-height: 250px;
-        }
-        .contact-info-card {
-            margin-bottom: 1rem;
-        }
-    }
-</style>
-{% endblock %}
+
 {% block content %}
-<div class="container py-4 fade-in">
-    <h1 class="fw-bold mb-3">Get in Touch</h1>
-    <p class="text-muted mb-4">Have questions or feedback? We would love to hear from you. Fill out the form and we will get back to you as soon as possible.</p>
+<div class="container py-5 fade-in">
+  <div class="text-center mb-5 pb-2">
+    <div class="d-inline-flex align-items-center gap-2 mb-2">
+      <span class="badge-category"><i class="fas fa-envelope-open-text me-1" aria-hidden="true"></i>COMMUNICATIONS</span>
+      <span class="text-muted small font-mono">Academic Support</span>
+    </div>
+    <h1 class="font-serif fw-normal mb-2" style="font-size: 2.5rem;">Contact &amp; Inquiries</h1>
+    <p class="text-secondary mx-auto lead" style="max-width: 620px; font-size: 1.05rem;">
+      Connect with our academic administration regarding curriculum submissions, technical feedback, or repository assistance.
+    </p>
+  </div>
 
-    {% set address = settings.get('address', 'Sathvara Vidhyarthi Bhavan Vadaj Ahmedabad') %}
-    {% set full_address = address ~ ', Gujarat, India' %}
-    {% set latitude = settings.get('latitude', '23.0225') %}
-    {% set longitude = settings.get('longitude', '72.5714') %}
+  {% set address = settings.get('address', 'Sathvara Vidhyarthi Bhavan Vadaj Ahmedabad') %}
+  {% set full_address = address ~ ', Gujarat, India' %}
+  {% set latitude = settings.get('latitude', '23.0225') %}
+  {% set longitude = settings.get('longitude', '72.5714') %}
 
-    <!-- Contact Information -->
-    <div class="row g-3 mb-4">
-        <div class="col-md-4">
-            <div class="contact-info-card text-center h-100">
-                <div class="contact-icon bg-primary bg-opacity-10 text-primary-custom">
-                    <i class="fas fa-envelope"></i>
-                </div>
-                <div class="info-label">Email</div>
-                <div class="info-value">{{ settings.get('support_email', 'studyhubsupport456@gmail.com') }}</div>
-            </div>
+  <!-- Institutional Details Cards -->
+  <div class="row g-4 mb-5">
+    <div class="col-md-4">
+      <div class="card h-100 p-3 text-center border shadow-sm">
+        <div class="card-body d-flex flex-column align-items-center justify-content-center p-2" style="min-height: 150px;">
+          <div class="rounded-circle bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 d-flex align-items-center justify-content-center mx-auto mb-3"
+               style="width: 52px; height: 52px; font-size: 1.25rem;">
+            <i class="fas fa-envelope" aria-hidden="true"></i>
+          </div>
+          <span class="text-secondary small fw-semibold text-uppercase d-block mb-1" style="letter-spacing:0.05em;">Electronic Inquiries</span>
+          <a href="mailto:{{ settings.get('support_email', 'studyhubsupport456@gmail.com') }}" class="fw-medium font-mono text-decoration-none text-break" style="font-size:0.9rem; word-break: break-all; max-width: 100%;">
+            {{ settings.get('support_email', 'studyhubsupport456@gmail.com') }}
+          </a>
         </div>
-        <div class="col-md-4">
-            <div class="contact-info-card text-center h-100">
-                <div class="contact-icon bg-success bg-opacity-10 text-success">
-                    <i class="fas fa-phone"></i>
-                </div>
-                <div class="info-label">Phone</div>
-                <div class="info-value">{{ settings.get('phone', '+91 79906 82016') }}</div>
-            </div>
-        </div>
-        <div class="col-md-4">
-            <div class="contact-info-card text-center h-100">
-                <div class="contact-icon bg-info bg-opacity-10 text-info">
-                    <i class="fas fa-map-marker-alt"></i>
-                </div>
-                <div class="info-label">Address</div>
-                <div class="info-value">{{ settings.get('address', 'Sathvara Vidhyarthi Bhavan Vadaj Ahmedabad') }}</div>
-            </div>
-        </div>
+      </div>
     </div>
 
-    <!-- Map and Contact Form -->
-    <div class="row g-4">
-        <!-- Map - Left Column -->
-        <div class="col-lg-7">
-            <div class="map-container">
-                <div class="map-iframe-wrapper">
-                    <iframe
-                      src="https://maps.google.com/maps?q={{ full_address | urlencode }}&output=embed"
-                      loading="lazy"
-                      title="StudyHub Location - Sathvara Vidhyarthi Bhavan, Vadaj, Ahmedabad, Gujarat, India"
-                      aria-label="Interactive map showing StudyHub location in Ahmedabad, Gujarat, India">
-                      <p>Your browser does not support iframes. View the
-                        <a href="https://www.google.com/maps/place/{{ full_address | urlencode }}" target="_blank" rel="noopener">
-                          location on Google Maps
-                        </a>.
-                      </p>
-                    </iframe>
-                </div>
-                <div class="p-3">
-                    <div class="text-center">
-                        <a
-                          href="https://www.google.com/maps/dir/?api=1&destination={{ latitude }},{{ longitude }}"
-                          target="_blank"
-                          rel="noopener"
-                          class="get-directions-btn btn btn-primary"
-                          aria-label="Get directions to {{ settings.get('organization_name', 'StudyHub') }} in Ahmedabad"
-                        >
-                            <i class="fas fa-directions me-2"></i>Get Directions
-                        </a>
-                    </div>
-                </div>
-            </div>
+    <div class="col-md-4">
+      <div class="card h-100 p-3 text-center border shadow-sm">
+        <div class="card-body d-flex flex-column align-items-center justify-content-center p-2" style="min-height: 150px;">
+          <div class="rounded-circle bg-success bg-opacity-10 text-success border border-success border-opacity-25 d-flex align-items-center justify-content-center mx-auto mb-3"
+               style="width: 52px; height: 52px; font-size: 1.25rem;">
+            <i class="fas fa-phone" aria-hidden="true"></i>
+          </div>
+          <span class="text-secondary small fw-semibold text-uppercase d-block mb-1" style="letter-spacing:0.05em;">Voice Line</span>
+          <span class="fw-medium font-mono text-break" style="font-size:0.9rem; max-width: 100%;">
+            {{ settings.get('phone', '+91 79906 82016') }}
+          </span>
         </div>
-
-        <!-- Contact Form - Right Column -->
-        <div class="col-lg-5">
-            <div class="card h-100">
-                <div class="card-body p-4">
-                    <form method="POST" action="{{ url_for('main.contact') }}">
-                {{ csrf_input() }}
-                        <div class="row g-3">
-                            <div class="col-12">
-                                <label class="form-label small fw-semibold">Your Name</label>
-                                <input type="text" class="form-control" name="name" placeholder="John Doe" required>
-                            </div>
-                            <div class="col-12">
-                                <label class="form-label small fw-semibold">Your Email</label>
-                                <input type="email" class="form-control" name="email" placeholder="john@example.com" required>
-                            </div>
-                            <div class="col-12">
-                                <label class="form-label small fw-semibold">Subject</label>
-                                <input type="text" class="form-control" name="subject" placeholder="How can we help?" required>
-                            </div>
-                            <div class="col-12">
-                                <label class="form-label small fw-semibold">Message</label>
-                                <textarea class="form-control" name="message" rows="5" placeholder="Your message here..." required></textarea>
-                            </div>
-                            <div class="col-12">
-                                <button type="submit" class="btn btn-primary w-100"><i class="fas fa-paper-plane me-2"></i>Send Message</button>
-                            </div>
-                        </div>
-                    </form>
-                </div>
-            </div>
-        </div>
+      </div>
     </div>
+
+    <div class="col-md-4">
+      <div class="card h-100 p-3 text-center border shadow-sm">
+        <div class="card-body d-flex flex-column align-items-center justify-content-center p-2" style="min-height: 150px;">
+          <div class="rounded-circle bg-info bg-opacity-10 text-info border border-info border-opacity-25 d-flex align-items-center justify-content-center mx-auto mb-3"
+               style="width: 52px; height: 52px; font-size: 1.25rem;">
+            <i class="fas fa-map-marker-alt" aria-hidden="true"></i>
+          </div>
+          <span class="text-secondary small fw-semibold text-uppercase d-block mb-1" style="letter-spacing:0.05em;">Repository Location</span>
+          <span class="fw-medium small text-secondary text-break" style="max-width: 100%; line-height: 1.45;">
+            {{ settings.get('address', 'Sathvara Vidhyarthi Bhavan Vadaj Ahmedabad') }}
+          </span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Map and Form Section -->
+  <div class="row g-4 align-items-stretch">
+    <!-- Map Section -->
+    <div class="col-lg-6 d-flex flex-column">
+      <div class="card h-100 border overflow-hidden d-flex flex-column shadow-sm w-100">
+        <div class="card-header py-3 bg-body-tertiary border-bottom d-flex justify-content-between align-items-center">
+          <div class="d-flex align-items-center gap-2">
+            <i class="fas fa-compass text-secondary" aria-hidden="true"></i>
+            <span class="fw-semibold small text-uppercase" style="letter-spacing:0.04em;">Physical Campus Coordinates</span>
+          </div>
+        </div>
+        <div class="position-relative w-100 flex-grow-1" style="min-height: 380px;">
+          <iframe
+            src="https://maps.google.com/maps?q={{ full_address | urlencode }}&output=embed"
+            loading="lazy"
+            title="StudyHub Location"
+            style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; min-height: 380px; border: 0;"
+            aria-label="Interactive map showing StudyHub location">
+          </iframe>
+        </div>
+        <div class="card-footer bg-body-tertiary p-3 text-center border-top">
+          <a href="https://www.google.com/maps/dir/?api=1&destination={{ latitude }},{{ longitude }}"
+             target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm d-inline-flex align-items-center justify-content-center gap-2 text-wrap text-break" style="max-width: 100%;">
+            <i class="fas fa-directions" aria-hidden="true"></i><span>Get Campus Transit Directions</span>
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Contact Form -->
+    <div class="col-lg-6 d-flex flex-column">
+      <div class="card h-100 border d-flex flex-column shadow-sm w-100">
+        <div class="card-header py-3 bg-body-tertiary border-bottom">
+          <div class="d-flex align-items-center gap-2">
+            <i class="fas fa-pen-fancy text-secondary" aria-hidden="true"></i>
+            <span class="fw-semibold small text-uppercase" style="letter-spacing:0.04em;">Transmit Direct Message</span>
+          </div>
+        </div>
+        <div class="card-body p-4 d-flex flex-column justify-content-between flex-grow-1">
+          <form method="POST" action="{{ url_for('main.contact') }}" class="d-flex flex-column h-100 justify-content-between">
+            {{ csrf_input() }}
+            <div>
+              <div class="mb-3">
+                <label class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.04em;">Full Name</label>
+                <input type="text" class="form-control" name="name" placeholder="Scholar or Faculty Name" required />
+              </div>
+              <div class="mb-3">
+                <label class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.04em;">Email Address</label>
+                <input type="email" class="form-control font-mono" name="email" placeholder="scholar@university.edu" required />
+              </div>
+              <div class="mb-3">
+                <label class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.04em;">Subject Line</label>
+                <input type="text" class="form-control" name="subject" placeholder="e.g. Syllabus update or missing notes" required />
+              </div>
+              <div class="mb-4">
+                <label class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.04em;">Message Content</label>
+                <textarea class="form-control" name="message" rows="5" placeholder="Detail your academic query or contribution..." required></textarea>
+              </div>
+            </div>
+            <button type="submit" class="btn btn-primary w-100 py-2 d-flex align-items-center justify-content-center gap-2 text-wrap text-break mt-auto">
+              <i class="fas fa-paper-plane" aria-hidden="true"></i><span>Transmit Inquiry to Curators</span>
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
 </div>
-{% endblock %}
-{% block extra_js %}
-<script>
-    document.addEventListener('DOMContentLoaded', function() {
-        var observer = new IntersectionObserver(function(entries) {
-            entries.forEach(function(entry) {
-                if (entry.isIntersecting) {
-                    entry.target.classList.add('show');
-                }
-            });
-        }, { threshold: 0.1 });
-    });
-</script>
 {% endblock %}

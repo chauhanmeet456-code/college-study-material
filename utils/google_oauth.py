@@ -33,7 +33,7 @@ def google_callback_uri():
         current_app.config.get('PUBLIC_BASE_URL') or ''
     ).strip().rstrip('/')
 
-    if configured_origin:
+    if configured_origin or current_app.config.get('IS_RENDER'):
         try:
             public_callback = absolute_public_url(callback_path)
         except ValueError:

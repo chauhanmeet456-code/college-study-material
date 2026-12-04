@@ -1,49 +1,38 @@
-{% extends "admin/base.html" %} {% block title %}Deleted Users - Admin{%
-endblock %} {% block page_title %}Deleted Users{% endblock %} {% block content
-%}
-<div
-  class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4"
->
+{% extends "admin/base.html" %}
+{% block title %}Purged Accounts - Admin StudyHub{% endblock %}
+{% block page_title %}Purged Accounts{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4 pb-2 border-bottom">
   <div>
-    <h4 class="fw-bold mb-0">Deleted Users</h4>
-    <p class="text-muted mb-0">
-      Users who have deleted their accounts. Their data is preserved for your
-      records.
-    </p>
+    <div class="d-inline-flex align-items-center gap-2 mb-1">
+      <span class="badge-category"><i class="fas fa-user-slash me-1" aria-hidden="true"></i>ACCOUNTS</span>
+      <span class="text-muted small font-mono">Archive Registry</span>
+    </div>
+    <h1 class="font-serif fw-normal mb-1" style="font-size: 2rem;">Purged Scholar Accounts</h1>
+    <p class="text-secondary small mb-0">Records of accounts flagged or marked as deleted. Historical telemetry is preserved.</p>
   </div>
-  <a href="{{ url_for('admin.users_list') }}" class="btn btn-outline-secondary">
-    <i class="fas fa-arrow-left me-2"></i>Back to Active Users
+  <a href="{{ url_for('admin.users_list') }}" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center">
+    <i class="fas fa-arrow-left me-2" aria-hidden="true"></i>Back to Active Directory
   </a>
 </div>
 
-<div class="card mb-3">
-  <div class="card-body">
-    <form
-      method="GET"
-      action="{{ url_for('admin.deleted_users_list') }}"
-      class="row g-2 align-items-end"
-    >
-      <div class="col-sm-6 col-md-4">
-        <label class="form-label small fw-semibold text-muted">Search</label>
-        <input
-          type="text"
-          name="search"
-          class="form-control"
-          placeholder="Search by name or email..."
-          value="{{ search }}"
-        />
+<!-- Search Filter -->
+<div class="card mb-4">
+  <div class="card-body p-3">
+    <form method="GET" action="{{ url_for('admin.deleted_users_list') }}" class="row g-2 align-items-end">
+      <div class="col-sm-8 col-md-6">
+        <label class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.04em;">Search Records</label>
+        <div class="input-group">
+          <span class="input-group-text"><i class="fas fa-search" aria-hidden="true"></i></span>
+          <input type="text" name="search" class="form-control" placeholder="Search by scholar name or email..." value="{{ search }}" />
+        </div>
       </div>
       <div class="col-sm-2 col-md-2">
-        <button type="submit" class="btn btn-primary w-100">
-          <i class="fas fa-search"></i>
-        </button>
+        <button type="submit" class="btn btn-primary w-100">Search</button>
       </div>
-      <div class="col-sm-2 col-md-1">
-        <a
-          href="{{ url_for('admin.deleted_users_list') }}"
-          class="btn btn-outline-secondary w-100"
-          >Reset</a
-        >
+      <div class="col-sm-2 col-md-2">
+        <a href="{{ url_for('admin.deleted_users_list') }}" class="btn btn-outline-secondary w-100">Reset</a>
       </div>
     </form>
   </div>
@@ -51,93 +40,68 @@ endblock %} {% block page_title %}Deleted Users{% endblock %} {% block content
 
 <div class="card">
   <div class="table-responsive">
-    <table class="table table-hover mb-0">
+    <table class="table table-hover mb-0 align-middle">
       <thead>
         <tr>
-          <th>Name</th>
-          <th>Email</th>
-          <th class="d-none d-md-table-cell">Registration Date</th>
-          <th class="d-none d-lg-table-cell">Last Login</th>
-          <th>Deleted At</th>
-          <th>Actions</th>
+          <th scope="col" class="ps-3">Scholar Name</th>
+          <th scope="col">Email Address</th>
+          <th scope="col" class="d-none d-md-table-cell">Enrolled</th>
+          <th scope="col" class="d-none d-lg-table-cell">Last Access</th>
+          <th scope="col">Deleted At</th>
+          <th scope="col" class="pe-3 text-end">Administrative Actions</th>
         </tr>
       </thead>
       <tbody>
-        {% if users %} {% for user in users %}
-        <tr class="table-danger">
-          <td>
+        {% if users %}
+        {% for user in users %}
+        <tr>
+          <td class="ps-3">
             <div class="d-flex align-items-center gap-2">
-              {% if user.profile_image and user.profile_image != 'default.png'
-              %}
-              <img
-                src="{{ url_for('static', filename='uploads/' + user.profile_image) }}"
-                class="rounded-circle"
-                style="width: 36px; height: 36px; object-fit: cover"
-              />
+              {% if user.profile_image and user.profile_image != 'default.png' %}
+              <img src="{{ url_for('static', filename='uploads/' + user.profile_image) }}" class="rounded-circle border" style="width: 34px; height: 34px; object-fit: cover" alt="" />
               {% else %}
-              <div
-                class="avatar-circle bg-primary text-white d-flex align-items-center justify-content-center"
-                style="
-                  width: 36px;
-                  height: 36px;
-                  border-radius: 50%;
-                  font-weight: 600;
-                  font-size: 0.9rem;
-                "
-              >
+              <div class="rounded-circle bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 d-flex align-items-center justify-content-center font-serif fw-bold" style="width: 34px; height: 34px; font-size: 0.9rem;">
                 {{ user.name[0]|upper }}
               </div>
               {% endif %}
-              <span class="fw-semibold">{{ user.name }}</span>
+              <div>
+                <span class="fw-medium text-secondary text-decoration-line-through">{{ user.name }}</span>
+                <span class="badge bg-danger bg-opacity-10 text-danger ms-1 font-mono" style="font-size:0.65rem;">PURGED</span>
+              </div>
             </div>
           </td>
-          <td>{{ user.email }}</td>
-          <td class="d-none d-md-table-cell">
-            {{ user.created_at|default('N/A') }}
-          </td>
-          <td class="d-none d-lg-table-cell">
-            {{ user.last_login|default('Never') }}
-          </td>
-          <td>{{ user.deletion_requested_at|default('N/A') }}</td>
-          <td>
-            <div class="d-flex gap-1">
-              <a
-                href="{{ url_for('admin.view_user', user_id=user.id) }}"
-                class="btn btn-sm btn-outline-info"
-                title="View Details"
-                target="_blank"
-              >
-                <i class="fas fa-eye"></i>
+          <td class="small text-secondary font-mono">{{ user.email }}</td>
+          <td class="d-none d-md-table-cell small font-mono text-secondary">{{ user.created_at|default('—') }}</td>
+          <td class="d-none d-lg-table-cell small font-mono text-secondary">{{ user.last_login|default('Never') }}</td>
+          <td class="small font-mono text-danger">{{ user.deletion_requested_at|default('—') }}</td>
+          <td class="pe-3 text-end">
+            <div class="d-inline-flex gap-1">
+              <a href="{{ url_for('admin.view_user', user_id=user.id) }}" class="btn btn-sm btn-outline-secondary" title="View details" target="_blank">
+                <i class="fas fa-eye" aria-hidden="true"></i>
               </a>
-              <form method="POST" action="{{ url_for('admin.activate_user', user_id=user.id) }}">
+              <form method="POST" action="{{ url_for('admin.activate_user', user_id=user.id) }}" class="d-inline">
                 {{ csrf_input() }}
                 <button type="submit" class="btn btn-sm btn-outline-success" title="Restore Account">
-                  <i class="fas fa-undo"></i>
+                  <i class="fas fa-undo me-1" aria-hidden="true"></i>Restore
                 </button>
               </form>
-              <form
-                method="POST"
-                action="{{ url_for('admin.delete_user', user_id=user.id) }}"
-                onsubmit="return confirm('Permanently delete this user? This cannot be undone.');"
-              >
+              <form method="POST" action="{{ url_for('admin.delete_user', user_id=user.id) }}" class="d-inline"
+                    onsubmit="return confirm('Permanently erase this record? This action cannot be reversed.');">
                 {{ csrf_input() }}
                 <input type="hidden" name="next" value="{{ request.full_path|trim('?') }}">
-                <button
-                  type="submit"
-                  class="btn btn-sm btn-outline-danger"
-                  title="Delete Permanently"
-                >
-                  <i class="fas fa-trash"></i>
+                <button type="submit" class="btn btn-sm btn-outline-danger" title="Purge Record">
+                  <i class="fas fa-trash-alt" aria-hidden="true"></i>
                 </button>
               </form>
             </div>
           </td>
         </tr>
-        {% endfor %} {% else %}
+        {% endfor %}
+        {% else %}
         <tr>
           <td colspan="6" class="text-center py-5 text-muted">
-            <i class="fas fa-check-circle fa-2x mb-2 d-block"></i>
-            No deleted users found.
+            <i class="fas fa-check-circle fa-2x mb-2 d-block text-success opacity-75" aria-hidden="true"></i>
+            <p class="mb-0">No purged scholar accounts found.</p>
           </td>
         </tr>
         {% endif %}
@@ -145,20 +109,14 @@ endblock %} {% block page_title %}Deleted Users{% endblock %} {% block content
     </table>
   </div>
   {% if total > 10 %}
-  <div
-    class="card-footer bg-transparent border-0 d-flex justify-content-between align-items-center flex-wrap gap-2"
-  >
-    <span class="text-muted small"
-      >Showing {{ ((page - 1) * 10) + 1 }} to {{ end }} of {{ total }}</span
-    >
-    <nav>
+  <div class="card-footer bg-transparent py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <span class="text-muted small font-mono">Showing {{ ((page - 1) * 10) + 1 }} to {{ end }} of {{ total }} entries</span>
+    <nav aria-label="Page navigation">
       <ul class="pagination pagination-sm mb-0">
-        {% set total_pages = (total / 10) | int + (1 if total % 10 else 0) %} {%
-        for p in range(1, total_pages + 1) %}
+        {% set total_pages = (total / 10) | int + (1 if total % 10 else 0) %}
+        {% for p in range(1, total_pages + 1) %}
         <li class="page-item {% if p == page %}active{% endif %}">
-          <a class="page-link" href="?page={{ p }}&search={{ search }}"
-            >{{ p }}</a
-          >
+          <a class="page-link font-mono" href="?page={{ p }}&search={{ search }}">{{ p }}</a>
         </li>
         {% endfor %}
       </ul>

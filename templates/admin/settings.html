@@ -1,65 +1,60 @@
-{% extends "admin/base.html" %} {% block title %}Settings - Admin{% endblock %}
-{% block page_title %}Settings{% endblock %} {% block content %}
+{% extends "admin/base.html" %}
+{% block title %}System Settings - Admin StudyHub{% endblock %}
+{% block page_title %}Platform Configuration{% endblock %}
+
+{% block content %}
 <div class="row justify-content-center">
-  <div class="col-lg-6">
+  <div class="col-lg-8 col-xl-7">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4 pb-2 border-bottom">
+      <div>
+        <div class="d-inline-flex align-items-center gap-2 mb-1">
+          <span class="badge-category"><i class="fas fa-sliders-h me-1" aria-hidden="true"></i>CONFIGURATION</span>
+          <span class="text-muted small font-mono">Global Parameters</span>
+        </div>
+        <h1 class="font-serif fw-normal mb-1" style="font-size: 2rem;">Platform Settings</h1>
+        <p class="text-secondary small mb-0">Configure public repository branding, contact channels, and institutional footer notices.</p>
+      </div>
+    </div>
+
     <div class="card">
-      <div class="card-body">
-                <form method="POST" action="{{ url_for('admin.settings') }}" novalidate>
-                {{ csrf_input() }}
-                  <div class="mb-3">
-                    <label for="site_name" class="form-label">Site Name</label>
-                    <input
-                      type="text"
-                      class="form-control"
-                      id="site_name"
-                      name="site_name"
-                      value="{{ settings.get('site_name', 'StudyHub') }}"
-                    />
-                  </div>
-                  <div class="mb-3">
-                    <label for="site_description" class="form-label"
-                      >Site Description</label
-                    >
-                    <textarea
-                      class="form-control"
-                      id="site_description"
-                      name="site_description"
-                      rows="2"
-                    >{{ settings.get('site_description', 'Your one-stop destination for all 3rd year college study materials.') }}</textarea>
-                  </div>
-                  <div class="mb-3">
-                    <label for="contact_email" class="form-label">Contact Email</label>
-                    <input
-                      type="email"
-                      class="form-control"
-                      id="contact_email"
-                      name="contact_email"
-                      value="{{ settings.get('contact_email', 'support@studyhub.edu') }}"
-                    />
-                  </div>
-                  <div class="mb-3">
-                    <label for="support_email" class="form-label">Support Email</label>
-                    <input
-                      type="email"
-                      class="form-control"
-                      id="support_email"
-                      name="support_email"
-                      value="{{ settings.get('support_email', 'support@studyhub.edu') }}"
-                    />
-                  </div>
-                  <div class="mb-3">
-                    <label for="footer_text" class="form-label">Footer Text</label>
-                    <input
-                      type="text"
-                      class="form-control"
-                      id="footer_text"
-                      name="footer_text"
-                      value="{{ settings.get('footer_text', 'StudyHub. All rights reserved.') }}"
-                    />
-                  </div>
-          <div class="d-flex gap-2">
-            <button type="submit" class="btn btn-primary">
-              <i class="fas fa-save me-2"></i>Save Settings
+      <div class="card-header py-3">
+        <span class="fw-semibold text-secondary small text-uppercase" style="letter-spacing:0.04em;">Site &amp; Identity Configuration</span>
+      </div>
+      <div class="card-body p-4">
+        <form method="POST" action="{{ url_for('admin.settings') }}" novalidate>
+          {{ csrf_input() }}
+          <div class="mb-4">
+            <label for="site_name" class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.04em;">Repository Brand Name</label>
+            <input type="text" class="form-control" id="site_name" name="site_name" value="{{ settings.get('site_name', 'StudyHub') }}" required />
+            <div class="form-text text-muted small">The primary name displayed across all public navigation headers and page titles.</div>
+          </div>
+
+          <div class="mb-4">
+            <label for="site_description" class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.04em;">Archive Description</label>
+            <textarea class="form-control" id="site_description" name="site_description" rows="3">{{ settings.get('site_description', 'Your one-stop destination for all 3rd year college study materials.') }}</textarea>
+            <div class="form-text text-muted small">Meta description utilized for repository discovery, SEO crawlers, and open graph cards.</div>
+          </div>
+
+          <div class="row g-3 mb-4">
+            <div class="col-md-6">
+              <label for="contact_email" class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.04em;">General Inquiries Email</label>
+              <input type="email" class="form-control font-mono" id="contact_email" name="contact_email" value="{{ settings.get('contact_email', 'support@studyhub.edu') }}" required />
+            </div>
+            <div class="col-md-6">
+              <label for="support_email" class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.04em;">Academic Support Email</label>
+              <input type="email" class="form-control font-mono" id="support_email" name="support_email" value="{{ settings.get('support_email', 'support@studyhub.edu') }}" required />
+            </div>
+          </div>
+
+          <div class="mb-4">
+            <label for="footer_text" class="form-label text-secondary small fw-semibold text-uppercase" style="letter-spacing:0.04em;">Footer Attributions &amp; Copyright</label>
+            <input type="text" class="form-control" id="footer_text" name="footer_text" value="{{ settings.get('footer_text', 'StudyHub. All rights reserved.') }}" required />
+            <div class="form-text text-muted small">Displayed on every page across public and student authenticated portals.</div>
+          </div>
+
+          <div class="d-flex gap-2 pt-2 border-top">
+            <button type="submit" class="btn btn-primary d-inline-flex align-items-center">
+              <i class="fas fa-save me-2" aria-hidden="true"></i>Commit Configuration Changes
             </button>
           </div>
         </form>

@@ -62,7 +62,10 @@ PAGE_DESCRIPTIONS = {
 def _public_origin():
     configured = current_app.config.get('PUBLIC_BASE_URL')
     if not configured and current_app.config.get('IS_RENDER'):
-        configured = 'https://college-study-material.onrender.com'
+        configured = (
+            os.getenv('RENDER_EXTERNAL_URL', '').strip()
+            or 'https://college-study-material.onrender.com'
+        )
     if not isinstance(configured, str):
         return ''
     configured = configured.strip()

@@ -37,7 +37,12 @@ import threading
 
 from config import Config
 from utils import notifications as notif_mod
-from utils.database import ensure_schema_extensions
+from utils.database import (
+    _has_table,
+    ensure_schema_extensions,
+    get_connection,
+    is_database_unavailable_error,
+)
 
 log = logging.getLogger('studyhub.notification_worker')
 
@@ -78,9 +83,33 @@ def run_worker(poll_interval=None, max_attempts=None, once=False):
         max_attempts = Config.NOTIFICATION_WORKER_MAX_ATTEMPTS
     max_attempts = max(1, int(max_attempts))
 
-    if not ensure_schema_extensions():
-        log.error('Notification queue schema is unavailable; worker will exit.')
-        return (0, 0)
+    if Config.RUN_SCHEMA_EXTENSIONS:
+        if not ensure_schema_extensions():
+            log.error('Notification queue schema is unavailable; worker will exit.')
+            return (0, 0)
+    else:
+        conn = None
+        try:
+            conn = get_connection()
+            queue_schema_available = _has_table(conn, 'pending_notifications')
+        except Exception as exc:
+            if not is_database_unavailable_error(exc):
+                raise
+            log.error(
+                'Notification queue schema is unavailable (%s); worker will exit.',
+                type(exc).__name__,
+            )
+            return (0, 0)
+        finally:
+            if conn is not None:
+                conn.close()
+
+        if not queue_schema_available:
+            log.error(
+                'Notification queue schema is unavailable; startup schema '
+                'extensions are disabled.'
+            )
+            return (0, 0)
 
     # If SMTP is not configured, there is no point sleeping in a tight loop.
     # Log once and exit the worker so the operator knows to configure mail.

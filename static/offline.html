@@ -3,39 +3,170 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#2563eb">
+  <meta name="theme-color" content="#1b365d">
   <title>You're offline - StudyHub</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicons/favicon.svg">
   <style>
-    body {
-      align-items: center;
-      background: #f8fafc;
-      color: #1e293b;
-      display: flex;
-      font: 16px/1.6 system-ui, sans-serif;
-      justify-content: center;
+    :root {
+      --bg-base: #fbfaf7;
+      --bg-card: #ffffff;
+      --border-color: #e5e2da;
+      --navy-main: #1b365d;
+      --navy-deep: #0f2038;
+      --text-main: #1c1d20;
+      --text-muted: #5e626e;
+      --amber-warm: #d97706;
+      --shadow-card: 0 4px 20px -2px rgba(15, 32, 56, 0.08);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg-base: #0f172a;
+        --bg-card: #1e293b;
+        --border-color: #334155;
+        --navy-main: #60a5fa;
+        --navy-deep: #1e3a8a;
+        --text-main: #f8fafc;
+        --text-muted: #94a3b8;
+        --amber-warm: #fbbf24;
+        --shadow-card: 0 4px 20px -2px rgba(0, 0, 0, 0.35);
+      }
+    }
+    * {
+      box-sizing: border-box;
       margin: 0;
+      padding: 0;
+    }
+    body {
+      background-color: var(--bg-base);
+      color: var(--text-main);
+      display: flex;
+      align-items: center;
+      justify-content: center;
       min-height: 100vh;
       padding: 1.5rem;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
       text-align: center;
+      line-height: 1.6;
     }
-    main { max-width: 32rem; }
-    h1 { color: #2563eb; }
-    button {
-      background: #2563eb;
-      border: 0;
-      border-radius: .5rem;
-      color: white;
+    .offline-card {
+      background-color: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      box-shadow: var(--shadow-card);
+      max-width: 28rem;
+      width: 100%;
+      padding: 2.75rem 2rem;
+      position: relative;
+    }
+    .badge-bar {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      background: rgba(217, 119, 6, 0.12);
+      color: var(--amber-warm);
+      border: 1px solid rgba(217, 119, 6, 0.25);
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 0.25rem 0.65rem;
+      border-radius: 9999px;
+      margin-bottom: 1.25rem;
+    }
+    .offline-icon {
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      background: rgba(27, 54, 93, 0.08);
+      color: var(--navy-main);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0 auto 1.5rem;
+    }
+    .offline-icon svg {
+      width: 32px;
+      height: 32px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    h1 {
+      font-family: "Georgia", "Times New Roman", serif;
+      font-size: 2rem;
+      font-weight: 600;
+      color: var(--text-main);
+      margin-bottom: 0.75rem;
+      letter-spacing: -0.01em;
+    }
+    p {
+      color: var(--text-muted);
+      font-size: 0.975rem;
+      margin-bottom: 2rem;
+      line-height: 1.6;
+    }
+    .btn-retry {
+      background-color: #1b365d;
+      color: #ffffff;
+      border: none;
+      border-radius: 6px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      padding: 0.75rem 1.75rem;
       cursor: pointer;
-      font: inherit;
-      padding: .65rem 1rem;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      transition: background-color 0.2s ease, transform 0.15s ease;
+      text-decoration: none;
+      box-shadow: 0 2px 8px rgba(27, 54, 93, 0.2);
+    }
+    .btn-retry:hover {
+      background-color: #0f2038;
+      transform: translateY(-1px);
+    }
+    .btn-retry:active {
+      transform: translateY(0);
+    }
+    .brand-foot {
+      margin-top: 2rem;
+      padding-top: 1.25rem;
+      border-top: 1px solid var(--border-color);
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      letter-spacing: 0.02em;
     }
   </style>
 </head>
 <body>
-  <main>
-    <h1>You're offline</h1>
+  <main class="offline-card" role="main" aria-labelledby="offlineHeading">
+    <div class="badge-bar">
+      <span>Offline Mode</span>
+    </div>
+    <div class="offline-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24">
+        <line x1="1" y1="1" x2="23" y2="23"></line>
+        <path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"></path>
+        <path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"></path>
+        <path d="M10.71 5.05A16 16 0 0 1 22.56 9"></path>
+        <path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"></path>
+        <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+        <line x1="12" y1="20" x2="12.01" y2="20"></line>
+      </svg>
+    </div>
+    <h1 id="offlineHeading">You're offline</h1>
     <p>StudyHub couldn't reach the website. Check your connection and try again.</p>
-    <button type="button" onclick="location.reload()">Try again</button>
+    <button type="button" class="btn-retry" onclick="location.reload()">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/>
+      </svg>
+      Try again
+    </button>
+    <div class="brand-foot">
+      StudyHub Academic Repository
+    </div>
   </main>
 </body>
 </html>

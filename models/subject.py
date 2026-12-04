@@ -58,8 +58,10 @@ class Subject:
             conn.close()
 
     @staticmethod
-    def get_homepage_list(limit=6):
-        conn = get_connection()
+    def get_homepage_list(limit=6, conn=None):
+        owns_connection = conn is None
+        if owns_connection:
+            conn = get_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)
@@ -74,7 +76,8 @@ class Subject:
             return cursor.fetchall()
         finally:
             close_cursor(cursor)
-            conn.close()
+            if owns_connection:
+                conn.close()
 
     @staticmethod
     def get_all_with_material_counts():

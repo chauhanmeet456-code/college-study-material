@@ -1,60 +1,68 @@
-{% extends "admin/base.html" %} {% block title %}Admin Audit Log - Admin{%
-endblock %} {% block page_title %}Audit Log{% endblock %} {% block content %}
-<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
+{% extends "admin/base.html" %}
+{% block title %}Audit Ledger - Admin StudyHub{% endblock %}
+{% block page_title %}Administrative Audit Ledger{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4 pb-2 border-bottom">
   <div>
-    <h4 class="fw-bold mb-0">Administrative Audit Log</h4>
-    <p class="text-muted mb-0">
-      Every administrative security action, newest first.
-    </p>
+    <div class="d-inline-flex align-items-center gap-2 mb-1">
+      <span class="badge-category"><i class="fas fa-clipboard-list me-1" aria-hidden="true"></i>COMPLIANCE</span>
+      <span class="text-muted small font-mono">Immutable Trail</span>
+    </div>
+    <h1 class="font-serif fw-normal mb-1" style="font-size: 2rem;">Administrative Audit Ledger</h1>
+    <p class="text-secondary small mb-0">Chronological ledger recording privileged operations, session terminations, and security policy modifications.</p>
   </div>
-  <a href="{{ url_for('admin.user_security') }}" class="btn btn-outline-secondary btn-sm">
-    <i class="fas fa-arrow-left me-1"></i>User security
+  <a href="{{ url_for('admin.user_security') }}" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center">
+    <i class="fas fa-arrow-left me-2" aria-hidden="true"></i>Back to Security Telemetry
   </a>
 </div>
 
 <div class="card">
-  <div class="card-header d-flex justify-content-between align-items-center">
-    <span class="fw-semibold"><i class="fas fa-clipboard-list me-2"></i>Actions</span>
-    <span class="text-muted small">{{ total }} entry(ies)</span>
+  <div class="card-header d-flex justify-content-between align-items-center py-3">
+    <div class="d-inline-flex align-items-center gap-2">
+      <i class="fas fa-clipboard-check text-secondary" aria-hidden="true"></i>
+      <span class="fw-semibold">Privileged Event Ledger</span>
+    </div>
+    <span class="badge bg-secondary bg-opacity-10 text-secondary font-mono">{{ total }} entry(ies)</span>
   </div>
   <div class="table-responsive">
-    <table class="table table-hover mb-0">
+    <table class="table table-hover mb-0 align-middle">
       <thead>
         <tr>
-          <th>When</th>
-          <th>Admin</th>
-          <th>Action</th>
-          <th class="d-none d-lg-table-cell">Target</th>
-          <th class="d-none d-lg-table-cell">IP</th>
-          <th>Details</th>
+          <th scope="col" class="ps-3">Timestamp</th>
+          <th scope="col">Administrator</th>
+          <th scope="col">Action Performed</th>
+          <th scope="col" class="d-none d-lg-table-cell">Target Entity</th>
+          <th scope="col" class="d-none d-lg-table-cell">IP Origin</th>
+          <th scope="col" class="pe-3">Event Details</th>
         </tr>
       </thead>
       <tbody>
         {% if logs %}
         {% for l in logs %}
         <tr>
-          <td class="text-nowrap small">{{ l.get('created_at')|default('unknown') }}</td>
-          <td class="small">
-            {{ l.get('admin_name') or ('#' ~ l.get('admin_id') if l.get('admin_id') else 'System') }}
+          <td class="ps-3 text-nowrap small font-mono text-secondary">{{ l.get('created_at')|default('—') }}</td>
+          <td class="small fw-medium">
+            {{ l.get('admin_name') or ('Admin #' ~ l.get('admin_id') if l.get('admin_id') else 'System Daemon') }}
           </td>
           <td>
-            <span class="badge bg-dark bg-opacity-10 text-body">
+            <span class="badge bg-dark bg-opacity-10 text-body border font-mono" style="font-size:0.75rem;">
               {{ l.get('action') or 'action' }}
             </span>
           </td>
-          <td class="d-none d-lg-table-cell small">
-            {{ (l.get('target_type')|default('-'))|title }}
+          <td class="d-none d-lg-table-cell small font-mono text-secondary">
+            {{ (l.get('target_type')|default('—'))|title }}
             {% if l.get('target_id') %}#{{ l.get('target_id') }}{% endif %}
           </td>
-          <td class="d-none d-lg-table-cell small">{{ l.get('ip_address') or 'unknown' }}</td>
-          <td class="small">{{ l.get('details') or '' }}</td>
+          <td class="d-none d-lg-table-cell small font-mono text-secondary">{{ l.get('ip_address') or '—' }}</td>
+          <td class="pe-3 small text-secondary">{{ l.get('details') or '—' }}</td>
         </tr>
         {% endfor %}
         {% else %}
         <tr>
-          <td colspan="6" class="text-center text-muted py-5">
-            <i class="fas fa-clipboard-list fa-2x mb-2 d-block"></i>
-            No administrative security actions recorded yet.
+          <td colspan="6" class="text-center py-5 text-muted">
+            <i class="fas fa-clipboard-list fa-2x mb-2 d-block text-secondary opacity-50" aria-hidden="true"></i>
+            <p class="mb-0">No administrative audit entries recorded yet.</p>
           </td>
         </tr>
         {% endif %}
@@ -62,7 +70,10 @@ endblock %} {% block page_title %}Audit Log{% endblock %} {% block content %}
     </table>
   </div>
   {% if total > 20 %}
-  <div class="card-footer text-muted small">Page {{ page }} &middot; {{ total }} entry(ies)</div>
+  <div class="card-footer py-2 text-muted small font-mono d-flex justify-content-between align-items-center">
+    <span>Page {{ page }}</span>
+    <span>{{ total }} recorded entries</span>
+  </div>
   {% endif %}
 </div>
 {% endblock %}

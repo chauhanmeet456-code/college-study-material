@@ -31,6 +31,27 @@ def _is_loopback_database_host(host):
     return (host or '').lower() in {'localhost', '127.0.0.1', '::1'}
 
 
+def _remote_database_target_error(host, environ):
+    if _is_loopback_database_host(host):
+        return None
+    if not _is_truthy(environ.get('ALLOW_REMOTE_DATABASE')):
+        return (
+            'Remote PostgreSQL is disabled by default. Set '
+            'ALLOW_REMOTE_DATABASE=true and APPROVED_REMOTE_DATABASE_HOST '
+            'to the exact host to authorize it.'
+        )
+    approved_host = str(
+        environ.get('APPROVED_REMOTE_DATABASE_HOST', '')
+    ).strip().lower().rstrip('.')
+    selected_host = str(host or '').strip().lower().rstrip('.')
+    if not approved_host or approved_host != selected_host:
+        return (
+            'The selected remote PostgreSQL host does not match the explicitly '
+            'approved APPROVED_REMOTE_DATABASE_HOST.'
+        )
+    return None
+
+
 def _normalize_postgres_url(value):
     """Return a normalized PostgreSQL URL or a safe, non-secret error."""
     if not isinstance(value, str) or not value.strip():
@@ -71,7 +92,28 @@ def resolve_database_configuration(environ):
     use_sqlite = _is_truthy(environ.get('USE_SQLITE'))
     backend = str(environ.get('DATABASE_BACKEND', '')).strip().lower()
 
+    if backend and backend not in {'postgresql', 'sqlite', 'mysql'}:
+        return (
+            None,
+            'DATABASE_BACKEND must be postgresql, sqlite, or mysql.',
+            'development',
+        )
+
     if is_render:
+        if backend == 'sqlite':
+            return (
+                None,
+                'Render deployment markers conflict with DATABASE_BACKEND=sqlite. '
+                'Remove inherited Render markers for local SQLite development.',
+                'render',
+            )
+        if not _is_truthy(environ.get('ALLOW_RENDER_DATABASE')):
+            return (
+                None,
+                'Render deployment markers are present but ALLOW_RENDER_DATABASE '
+                'is not true. Refusing to select the remote database.',
+                'render',
+            )
         selected = (
             environ.get('DATABASE_URL')
             or environ.get('PRODUCTION_DATABASE_URL')
@@ -82,14 +124,15 @@ def resolve_database_configuration(environ):
         normalized, error = _normalize_postgres_url(selected)
         if error:
             return None, error, 'render'
+        target_error = _remote_database_target_error(
+            urlsplit(normalized).hostname, environ
+        )
+        if target_error:
+            return None, target_error, 'render'
         return normalized, None, 'render'
 
-    if backend and backend not in {'postgresql', 'sqlite', 'mysql'}:
-        return (
-            None,
-            'DATABASE_BACKEND must be postgresql, sqlite, or mysql.',
-            'development',
-        )
+    if backend == 'sqlite':
+        return None, None, 'development'
 
     if backend == 'postgresql':
         selected = environ.get('DEV_DATABASE_URL') or environ.get('LOCAL_DATABASE_URL')
@@ -103,12 +146,17 @@ def resolve_database_configuration(environ):
         normalized, error = _normalize_postgres_url(selected)
         if error:
             return None, error, 'development'
+        target_error = _remote_database_target_error(
+            urlsplit(normalized).hostname, environ
+        )
+        if target_error:
+            return None, target_error, 'development'
         return normalized, None, 'development'
 
-    if backend == 'sqlite':
+    if backend == 'mysql':
         return None, None, 'development'
 
-    if backend == 'mysql':
+    if use_sqlite:
         return None, None, 'development'
 
     selected = environ.get('DEV_DATABASE_URL') or environ.get('LOCAL_DATABASE_URL')
@@ -116,10 +164,12 @@ def resolve_database_configuration(environ):
         normalized, error = _normalize_postgres_url(selected)
         if error:
             return None, error, 'development'
+        target_error = _remote_database_target_error(
+            urlsplit(normalized).hostname, environ
+        )
+        if target_error:
+            return None, target_error, 'development'
         return normalized, None, 'development'
-
-    if use_sqlite:
-        return None, None, 'development'
 
     # Support standard libpq variables for explicit local PostgreSQL setups.
     host = environ.get('PGHOST')
@@ -192,6 +242,15 @@ class Config:
     )
 
     DATABASE_BACKEND = os.getenv('DATABASE_BACKEND', '').strip().lower()
+    ALLOW_RENDER_DATABASE = _is_truthy(os.getenv('ALLOW_RENDER_DATABASE'))
+    ALLOW_REMOTE_DATABASE = _is_truthy(os.getenv('ALLOW_REMOTE_DATABASE'))
+    APPROVED_REMOTE_DATABASE_HOST = os.getenv(
+        'APPROVED_REMOTE_DATABASE_HOST', ''
+    ).strip().lower().rstrip('.')
+    RUN_SCHEMA_EXTENSIONS = _is_truthy(os.getenv('RUN_SCHEMA_EXTENSIONS'))
+    ALLOW_REMOTE_SCHEMA_EXTENSIONS = _is_truthy(
+        os.getenv('ALLOW_REMOTE_SCHEMA_EXTENSIONS')
+    )
     USE_SQLITE = (
         (not IS_RENDER)
         and DATABASE_URL is None
@@ -258,6 +317,17 @@ class Config:
     )
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = 'Lax'
+    REMEMBER_COOKIE_SECURE = SESSION_COOKIE_SECURE
+    REMEMBER_COOKIE_HTTPONLY = True
+    REMEMBER_COOKIE_SAMESITE = 'Lax'
+    FORCE_HTTPS = (
+        _is_truthy(os.getenv('FORCE_HTTPS'))
+        if os.getenv('FORCE_HTTPS') is not None
+        else IS_RENDER
+    )
+    PREFERRED_URL_SCHEME = (
+        'https' if (IS_RENDER or SESSION_COOKIE_SECURE or FORCE_HTTPS) else 'http'
+    )
 
     # Login session management.  A single active session per user is enforced by
     # default; raise MAX_ACTIVE_SESSIONS_PER_USER to allow several devices
@@ -269,13 +339,16 @@ class Config:
     LOGIN_RATE_LIMIT_WINDOW = int(os.getenv('LOGIN_RATE_LIMIT_WINDOW', '900'))
     LOGIN_HISTORY_RETENTION_DAYS = int(os.getenv('LOGIN_HISTORY_RETENTION_DAYS', '180'))
     # Only enable behind a trusted reverse proxy; clients can otherwise forge
-    # X-Forwarded-For and evade the login rate limit.
-    TRUST_PROXY_HEADERS = os.getenv('TRUST_PROXY_HEADERS', 'false').lower() == 'true'
+    # X-Forwarded-For and evade the login rate limit. Render always runs behind
+    # its managed reverse proxy.
+    TRUST_PROXY_HEADERS = IS_RENDER or (
+        os.getenv('TRUST_PROXY_HEADERS', 'false').lower() == 'true'
+    )
 
     # OTP configuration
     OTP_EXPIRY_SECONDS = int(os.getenv('OTP_EXPIRY_SECONDS', '300'))
     OTP_MAX_RESENDS = int(os.getenv('OTP_MAX_RESENDS', '3'))
-    OTP_RESEND_COOLDOWN_SECONDS = int(os.getenv('OTP_RESEND_COOLDOWN_SECONDS', '30'))
+    OTP_RESEND_COOLDOWN_SECONDS = int(os.getenv('OTP_RESEND_COOLDOWN_SECONDS', '60'))
     OTP_MAX_VERIFICATION_ATTEMPTS = int(os.getenv('OTP_MAX_VERIFICATION_ATTEMPTS', '5'))
 
     # Notification queue worker
