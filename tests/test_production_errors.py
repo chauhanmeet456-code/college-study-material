@@ -1230,3 +1230,104 @@ def test_pdf_viewer_toolbar_and_native_fallback_behavior(prod_app, monkeypatch, 
     """
     sim = subprocess.run(['node', '-e', node_test, str(script_file)], capture_output=True, text=True)
     assert sim.returncode == 0, sim.stderr
+
+
+def test_direct_tab_fresh_b2_presigned_url_head_and_authorization(prod_app, monkeypatch):
+    """Verify Direct Tab uses StudyHub origin, refreshes presigned URLs, handles HEAD cleanly, and enforces auth."""
+    from utils.database import get_connection
+
+    signed_seq = [0]
+
+    class FakeB2Storage:
+        is_configured = True
+        bucket_name = 'studyhub-storage-2026'
+
+        def object_exists(self, key):
+            return key == 'materials/1/algo.pdf'
+
+        def object_info(self, key):
+            if key != 'materials/1/algo.pdf':
+                return None
+            return {'ContentType': 'application/pdf', 'ContentLength': 4096}
+
+        def get_presigned_url(self, key, download_name=None, inline=True):
+            signed_seq[0] += 1
+            return (
+                f'https://s3.eu-central-003.backblazeb2.com/studyhub-storage-2026/{key}'
+                f'?inline={1 if inline else 0}&seq={signed_seq[0]}'
+            )
+
+    monkeypatch.setattr('routes.main.get_storage', lambda: FakeB2Storage())
+    monkeypatch.setattr(Config, 'GUEST_VIEW_LIMIT', 1)
+
+    with prod_app.app_context():
+        conn = get_connection()
+        conn.execute("UPDATE materials SET file_path = 'b2://materials/1/algo.pdf' WHERE id = 1")
+        conn.execute(
+            "INSERT INTO materials (id, title, description, subject_id, category_id, file_name, file_path, file_type, is_active) "
+            "VALUES (2, 'Inactive Draft', 'Hidden', 1, 1, 'draft.pdf', 'b2://materials/1/algo.pdf', 'pdf', 0)"
+        )
+        conn.execute(
+            "INSERT INTO materials (id, title, description, subject_id, category_id, file_name, file_path, file_type, is_active) "
+            "VALUES (3, 'Another PDF', 'Other', 1, 1, 'algo.pdf', 'b2://materials/1/algo.pdf', 'pdf', 1)"
+        )
+        conn.commit()
+        conn.close()
+
+    client = prod_app.test_client()
+
+    # 1. Viewer page links Direct Tab to /material/1/direct (same-origin wrapper)
+    view_resp = client.get('/material/1/view')
+    assert view_resp.status_code == 200
+    assert 'href="/material/1/direct"' in view_resp.get_data(as_text=True)
+
+    # 2. Direct Tab returns 200 on StudyHub origin (prevents B2 /favicon.ico 403), never cached
+    direct_resp = client.get('/material/1/direct')
+    assert direct_resp.status_code == 200
+    assert direct_resp.headers.get('Cache-Control') == 'private, no-store'
+    assert 'noindex' in direct_resp.headers.get('X-Robots-Tag', '')
+    direct_html = direct_resp.get_data(as_text=True)
+    assert 'src="/material/1/file#view=FitH"' in direct_html
+    assert 'favicon.svg' in direct_html
+    assert 's3.eu-central-003.backblazeb2.com' not in direct_html
+
+    # 3. Every GET /material/1/file generates a fresh presigned URL with no-store cache headers (even after expiry)
+    r1 = client.get('/material/1/file', follow_redirects=False)
+    r2 = client.get('/material/1/file', follow_redirects=False)
+    assert r1.status_code == 302 and r2.status_code == 302
+    assert r1.headers.get('Cache-Control') == 'private, no-store'
+    assert 'seq=1' in r1.headers['Location']
+    assert 'seq=2' in r2.headers['Location']
+
+    # 4. HEAD /material/1/file and HEAD /material/1/download return 200 metadata instead of 302 -> B2 403
+    h_file = client.head('/material/1/file', follow_redirects=False)
+    assert h_file.status_code == 200
+    assert h_file.headers.get('Content-Type') == 'application/pdf'
+    assert h_file.headers.get('Content-Length') == '4096'
+    assert h_file.headers.get('Accept-Ranges') == 'bytes'
+
+    h_dl = client.head('/material/1/download', follow_redirects=False)
+    assert h_dl.status_code == 200
+    assert h_dl.headers.get('Content-Type') == 'application/pdf'
+
+    # 5. Unauthorized / inactive / guest-limit / revoked-session access is blocked
+    assert client.get('/material/2/direct').status_code == 404
+    assert client.get('/material/2/file').status_code == 404
+
+    # Guest already hit limit=1 on material 1; opening unviewed material 3 Direct Tab redirects to login
+    unauth_guest = client.get('/material/3/direct', follow_redirects=False)
+    assert unauth_guest.status_code == 302
+    assert '/login' in unauth_guest.headers['Location']
+
+    # Revoked user session cannot open Direct Tab
+    sid, raw_token = _create_active_session(prod_app, user_id=1)
+    with prod_app.app_context():
+        with immediate_transaction() as conn:
+            UserSession.revoke(conn, sid, reason='revoked test')
+    revoked_client = prod_app.test_client()
+    with revoked_client.session_transaction() as sess:
+        sess['user_id'] = 1
+        sess['session_token'] = raw_token
+    revoked_direct = revoked_client.get('/material/1/direct', follow_redirects=False)
+    assert revoked_direct.status_code == 302
+    assert '/login' in revoked_direct.headers['Location']

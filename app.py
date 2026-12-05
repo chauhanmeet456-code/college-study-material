@@ -383,6 +383,7 @@ def create_app():
                 'main.api_search_suggestions',
                 'main.api_toggle_favorite',
                 'main.raw_material_file',
+                'main.direct_material_view',
                 'main.download_material',
                 'main.view_material',
                 'main.serve_uploaded_file',

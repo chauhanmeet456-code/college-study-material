@@ -206,10 +206,31 @@ def material_file_exists(material):
     return bool(disk_path and os.path.isfile(disk_path))
 
 
+def _b2_head_response(storage, key, file_name):
+    info = storage.object_info(key) if hasattr(storage, 'object_info') else None
+    if info is None:
+        if hasattr(storage, 'object_info') or not storage.object_exists(key):
+            abort(404)
+        info = {}
+    content_type = (
+        info.get('ContentType')
+        or mimetypes.guess_type(file_name or '')[0]
+        or 'application/octet-stream'
+    )
+    resp = current_app.response_class('', status=200, mimetype=content_type)
+    if info.get('ContentLength') is not None:
+        resp.headers['Content-Length'] = str(info['ContentLength'])
+    resp.headers['Accept-Ranges'] = 'bytes'
+    resp.headers['Cache-Control'] = 'private, no-store'
+    return resp
+
+
 def _b2_file_redirect(material, inline):
     try:
         storage = get_storage()
         key = b2_key(material.get('file_path'))
+        if request.method == 'HEAD':
+            return _b2_head_response(storage, key, material.get('file_name'))
         if not storage.object_exists(key):
             abort(404)
         signed_url = storage.get_presigned_url(
@@ -222,7 +243,9 @@ def _b2_file_redirect(material, inline):
             'Could not serve B2 file for material %s.', material.get('id')
         )
         abort(503, description='Cloud file storage is temporarily unavailable.')
-    return redirect(signed_url, code=302)
+    resp = redirect(signed_url, code=302)
+    resp.headers['Cache-Control'] = 'private, no-store'
+    return resp
 
 
 @main_bp.route('/api/favorites/<int:material_id>', methods=['POST'])
@@ -727,6 +750,44 @@ def view_material(material_id):
         meta_description=material.get('description') or f"Preview {material.get('title', 'study material')} on StudyHub.",
     )
 
+@main_bp.route('/material/<int:material_id>/direct')
+def direct_material_view(material_id):
+    """Serve Direct Tab on StudyHub's origin so B2 root /favicon.ico 403s and expired URLs never happen."""
+    conn = get_readonly_connection()
+    try:
+        material = Material.get_by_id(material_id, conn=conn)
+        if not material or not material.get('is_active', 1):
+            abort(404)
+        if 'user_id' not in session:
+            guest_view_count = (
+                GuestActivity.get_view_count(conn=conn)
+                if GuestActivity.get_view_count is _DEFAULT_GUEST_VIEW_COUNT
+                else GuestActivity.get_view_count()
+            )
+            if (
+                guest_view_count is not None
+                and guest_view_count >= Config.GUEST_VIEW_LIMIT
+                and not GuestActivity.has_viewed_material(material_id, conn=conn)
+            ):
+                flash('You have reached the free preview limit. Please register or login to continue viewing materials.', 'warning')
+                return redirect(url_for('auth.login'))
+    finally:
+        conn.close()
+
+    if not material_file_exists(material):
+        abort(404)
+
+    from utils.helpers import is_video_file
+    return render_template(
+        'direct_viewer.html',
+        material=material,
+        file_url=url_for('main.raw_material_file', material_id=material_id),
+        is_video=is_video_file(material.get('file_name', '')),
+        file_mime_type=mimetypes.guess_type(material.get('file_name') or '')[0]
+        or 'application/octet-stream',
+    )
+
+
 @main_bp.route('/material/<int:material_id>/stream')
 @main_bp.route('/material/<int:material_id>/file')
 def raw_material_file(material_id):
@@ -768,6 +829,8 @@ def download_material(material_id):
         try:
             storage = get_storage()
             key = b2_key(material['file_path'])
+            if request.method == 'HEAD':
+                return _b2_head_response(storage, key, material.get('file_name'))
             if not storage.object_exists(key):
                 abort(404)
             signed_url = storage.get_presigned_url(
@@ -901,6 +964,7 @@ def robots_txt():
         'Disallow: /uploads/',
         'Disallow: /static/uploads/',
         'Disallow: /material/*/file',
+        'Disallow: /material/*/direct',
         'Disallow: /material/*/stream',
         'Disallow: /material/*/download',
     ]

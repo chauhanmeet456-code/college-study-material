@@ -84,6 +84,29 @@ class GuestActivity:
         return GuestActivity.get_download_count(conn=conn) < Config.GUEST_DOWNLOAD_LIMIT
 
     @staticmethod
+    def has_viewed_material(material_id, conn=None):
+        if 'user_id' in session:
+            return True
+        session_id = session.get('guest_session_id')
+        if not session_id:
+            return False
+        owns_connection = conn is None
+        if owns_connection:
+            conn = get_readonly_connection()
+        cursor = None
+        try:
+            cursor = get_cursor(conn)
+            cursor.execute(
+                "SELECT 1 FROM guest_views WHERE session_id = ? AND material_id = ? LIMIT 1",
+                (session_id, material_id),
+            )
+            return cursor.fetchone() is not None
+        finally:
+            close_cursor(cursor)
+            if owns_connection:
+                conn.close()
+
+    @staticmethod
     def record_view(material_id, conn=None):
         if 'user_id' in session:
             return

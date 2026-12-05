@@ -71,11 +71,16 @@ _PROFILE_IMAGE_CONTENT_TYPES = {
 }
 
 
-def _profile_response_content_type(key):
-    if not isinstance(key, str) or not key.lower().startswith('profiles/'):
+def _inline_response_content_type(key):
+    if not isinstance(key, str):
         return None
-    _, ext = os.path.splitext(key.lower())
-    return _PROFILE_IMAGE_CONTENT_TYPES.get(ext)
+    lowered = key.lower()
+    _, ext = os.path.splitext(lowered)
+    if lowered.startswith('profiles/'):
+        return _PROFILE_IMAGE_CONTENT_TYPES.get(ext)
+    if ext == '.pdf':
+        return 'application/pdf'
+    return None
 
 
 class B2Storage:
@@ -292,9 +297,9 @@ class B2Storage:
             'ResponseContentDisposition': disposition,
         }
         if inline:
-            image_type = _profile_response_content_type(key)
-            if image_type:
-                params['ResponseContentType'] = image_type
+            content_type = _inline_response_content_type(key)
+            if content_type:
+                params['ResponseContentType'] = content_type
         try:
             return self._client().generate_presigned_url(
                 'get_object',
