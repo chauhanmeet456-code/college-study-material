@@ -44,7 +44,7 @@ _tls = threading.local()
 _pg_lock = threading.Lock()
 _transaction_logger = logging.getLogger("studyhub.database")
 _SLOW_DATABASE_OPERATION_MS = 250
-_POOL_HEALTHCHECK_INTERVAL_SECONDS = 5
+_POOL_HEALTHCHECK_INTERVAL_SECONDS = 60
 _DATABASE_URL_ERROR_PATTERN = re.compile(
     r"(?i)\b(?:postgres(?:ql)?|mysql)://[^\s'\"<>]+"
 )
@@ -515,7 +515,7 @@ class PostgreSQLConnectionPool:
             (self._configured_database_url() or '').encode('utf-8')
         ).digest()
 
-    def get(self):
+    def get(self, readonly=False):
         started = time.perf_counter()
         succeeded = False
         try:
@@ -532,12 +532,14 @@ class PostgreSQLConnectionPool:
                     == database_key
                     and self._prepare_for_reuse(conn)
                 ):
+                    self._configure_autocommit(conn, readonly=readonly)
                     _record_pool_metric('connection_reuse')
                     succeeded = True
                     return conn
                 self._discard(conn)
 
             conn = self._create_connection()
+            self._configure_autocommit(conn, readonly=readonly)
             succeeded = True
             return conn
         finally:
@@ -556,6 +558,7 @@ class PostgreSQLConnectionPool:
             self._discard(conn)
             return
 
+        self._configure_autocommit(conn, readonly=False)
         conn._studyhub_last_used = time.time()
         if self._connections is not None:
             pool = self._connections
@@ -568,6 +571,18 @@ class PostgreSQLConnectionPool:
             pool.append(conn)
         else:
             self._discard(conn)
+
+    @classmethod
+    def _configure_autocommit(cls, conn, readonly=False):
+        if not hasattr(conn, "autocommit"):
+            return
+        try:
+            if bool(getattr(conn, "autocommit", False)) == bool(readonly):
+                return
+            if cls._is_open(conn) and cls._transaction_is_idle(conn):
+                conn.autocommit = bool(readonly)
+        except Exception:
+            pass
 
     @staticmethod
     def _is_open(conn):
@@ -811,7 +826,17 @@ def get_connection_for_url(database_url, connect_kwargs=None):
     return PooledConnection(pool.get(), pool)
 
 
-def get_connection():
+def get_readonly_connection():
+    """Return a database connection optimized for read-only queries.
+
+    On PostgreSQL (psycopg3), the connection checks out with ``autocommit=True``
+    so single/sequential ``SELECT`` calls never start an implicit transaction and
+    do not incur an extra network ``ROLLBACK`` round trip on ``conn.close()``.
+    """
+    return get_connection(readonly=True)
+
+
+def get_connection(readonly=False):
     """Return a database connection based on configuration.
 
     Local priority: explicit DATABASE_BACKEND selection, then a configured
@@ -838,7 +863,7 @@ def get_connection():
         if Config.DATABASE_CONFIG_ERROR:
             raise DatabaseConnectionError(Config.DATABASE_CONFIG_ERROR)
         if Config.USE_POSTGRES:
-            conn = _pg_pool.get()
+            conn = _pg_pool.get(readonly=readonly) if readonly else _pg_pool.get()
             return PooledConnection(conn, _pg_pool)
         if not any(os.getenv(key) for key in ('DB_HOST', 'DB_NAME', 'DB_USER')):
             raise DatabaseConnectionError(
@@ -1235,6 +1260,12 @@ def ensure_schema_extensions():
                     "ON materials(category_id, is_active, uploaded_at DESC)",
                     "CREATE INDEX IF NOT EXISTS idx_materials_subject_active "
                     "ON materials(subject_id, is_active)",
+                    "CREATE INDEX IF NOT EXISTS idx_materials_subject_active_uploaded "
+                    "ON materials(subject_id, is_active, uploaded_at DESC)",
+                    "CREATE INDEX IF NOT EXISTS idx_materials_featured_active_uploaded "
+                    "ON materials(is_featured, is_active, uploaded_at DESC)",
+                    "CREATE INDEX IF NOT EXISTS idx_materials_active_views_uploaded "
+                    "ON materials(is_active, view_count DESC, uploaded_at DESC)",
                     "CREATE INDEX IF NOT EXISTS idx_materials_active_uploaded "
                     "ON materials(is_active, uploaded_at DESC)",
                 ):
@@ -1244,8 +1275,60 @@ def ensure_schema_extensions():
                     except Exception:
                         pass
             if _has_table(conn, "announcements"):
+                for idx_stmt in (
+                    "CREATE INDEX IF NOT EXISTS idx_announcements_active ON announcements(is_active)",
+                    "CREATE INDEX IF NOT EXISTS idx_announcements_active_created ON announcements(is_active, created_at DESC)",
+                ):
+                    try:
+                        conn.execute(idx_stmt)
+                        changed = True
+                    except Exception:
+                        pass
+            if _has_table(conn, "subjects"):
                 try:
-                    conn.execute("CREATE INDEX IF NOT EXISTS idx_announcements_active ON announcements(is_active)")
+                    conn.execute("CREATE INDEX IF NOT EXISTS idx_subjects_active_name ON subjects(is_active, name ASC)")
+                    changed = True
+                except Exception:
+                    pass
+            if _has_table(conn, "guest_views"):
+                try:
+                    conn.execute(
+                        "CREATE INDEX IF NOT EXISTS idx_guest_views_session_material_viewed "
+                        "ON guest_views(session_id, material_id, viewed_at DESC)"
+                    )
+                    changed = True
+                except Exception:
+                    pass
+            if _has_table(conn, "guest_downloads"):
+                try:
+                    conn.execute(
+                        "CREATE INDEX IF NOT EXISTS idx_guest_downloads_session "
+                        "ON guest_downloads(session_id)"
+                    )
+                    changed = True
+                except Exception:
+                    pass
+            if _has_table(conn, "users"):
+                try:
+                    conn.execute("CREATE INDEX IF NOT EXISTS idx_users_active ON users(is_active)")
+                    changed = True
+                except Exception:
+                    pass
+            if _has_table(conn, "favorites"):
+                try:
+                    conn.execute(
+                        "CREATE INDEX IF NOT EXISTS idx_favorites_user_created "
+                        "ON favorites(user_id, created_at DESC)"
+                    )
+                    changed = True
+                except Exception:
+                    pass
+            if _has_table(conn, "user_notifications"):
+                try:
+                    conn.execute(
+                        "CREATE INDEX IF NOT EXISTS idx_user_notifications_user_read_created "
+                        "ON user_notifications(user_id, is_read, created_at DESC)"
+                    )
                     changed = True
                 except Exception:
                     pass

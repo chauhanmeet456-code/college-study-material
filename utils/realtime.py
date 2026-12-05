@@ -86,11 +86,12 @@ def authenticate_socket(auth=None):
         return False
 
     try:
-        user = User.get_by_id(user_id)
+        session_row, user = UserSession.get_session_with_user(
+            hash_session_token(token)
+        )
         if not user or not user.get('is_active'):
             return False
 
-        session_row = UserSession.get_by_token_hash(hash_session_token(token))
         if (
             not session_row
             or session_row.get('status') != UserSession.STATUS_ACTIVE

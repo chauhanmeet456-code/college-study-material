@@ -626,8 +626,7 @@
             try {
                 socket = window.io({
                     withCredentials: true,
-                    transports: ['polling', 'websocket'],
-                    upgrade: true,
+                    transports: ['websocket'],
                     reconnection: true,
                     reconnectionAttempts: 5,
                     reconnectionDelay: 2000,

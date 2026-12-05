@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from utils.database import close_cursor, get_connection, get_cursor
+from utils.database import close_cursor, get_connection, get_readonly_connection, get_cursor
 
 
 class Notification:
@@ -76,7 +76,7 @@ class Notification:
 
     @staticmethod
     def get_for_user(user_id, limit=30):
-        conn = get_connection()
+        conn = get_readonly_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)
@@ -87,12 +87,15 @@ class Notification:
                 (user_id, limit),
             )
             notifications = cursor.fetchall()
-            cursor.execute(
-                "SELECT COUNT(*) AS total FROM user_notifications "
-                "WHERE user_id = ? AND is_read = 0",
-                (user_id,),
-            )
-            unread_count = cursor.fetchone()['total']
+            if len(notifications) < limit:
+                unread_count = sum(1 for item in notifications if not item.get('is_read'))
+            else:
+                cursor.execute(
+                    "SELECT COUNT(*) AS total FROM user_notifications "
+                    "WHERE user_id = ? AND is_read = 0",
+                    (user_id,),
+                )
+                unread_count = cursor.fetchone()['total']
             return notifications, unread_count
         finally:
             close_cursor(cursor)

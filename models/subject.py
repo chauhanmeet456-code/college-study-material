@@ -1,4 +1,4 @@
-from utils.database import get_connection, get_cursor, close_cursor
+from utils.database import get_connection, get_readonly_connection, get_cursor, close_cursor
 from datetime import datetime
 
 class Subject:
@@ -19,8 +19,10 @@ class Subject:
             conn.close()
 
     @staticmethod
-    def get_by_id(subject_id):
-        conn = get_connection()
+    def get_by_id(subject_id, conn=None):
+        owns_connection = conn is None
+        if owns_connection:
+            conn = get_readonly_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)
@@ -28,11 +30,12 @@ class Subject:
             return cursor.fetchone()
         finally:
             close_cursor(cursor)
-            conn.close()
+            if owns_connection:
+                conn.close()
 
     @staticmethod
     def get_by_code(code):
-        conn = get_connection()
+        conn = get_readonly_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)
@@ -43,8 +46,10 @@ class Subject:
             conn.close()
 
     @staticmethod
-    def get_all(active_only=True):
-        conn = get_connection()
+    def get_all(active_only=True, conn=None):
+        owns_connection = conn is None
+        if owns_connection:
+            conn = get_readonly_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)
@@ -55,13 +60,14 @@ class Subject:
             return cursor.fetchall()
         finally:
             close_cursor(cursor)
-            conn.close()
+            if owns_connection:
+                conn.close()
 
     @staticmethod
     def get_homepage_list(limit=6, conn=None):
         owns_connection = conn is None
         if owns_connection:
-            conn = get_connection()
+            conn = get_readonly_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)
@@ -81,7 +87,7 @@ class Subject:
 
     @staticmethod
     def get_all_with_material_counts():
-        conn = get_connection()
+        conn = get_readonly_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)
@@ -101,7 +107,7 @@ class Subject:
 
     @staticmethod
     def get_all_admin(search='', status='all', page=1, per_page=10):
-        conn = get_connection()
+        conn = get_readonly_connection()
         cursor = None
         try:
             offset = (page - 1) * per_page
@@ -161,7 +167,7 @@ class Subject:
 
     @staticmethod
     def get_material_count(subject_id):
-        conn = get_connection()
+        conn = get_readonly_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)
@@ -173,8 +179,10 @@ class Subject:
 
 class Category:
     @staticmethod
-    def get_all(active_only=True):
-        conn = get_connection()
+    def get_all(active_only=True, conn=None):
+        owns_connection = conn is None
+        if owns_connection:
+            conn = get_readonly_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)
@@ -182,11 +190,12 @@ class Category:
             return cursor.fetchall()
         finally:
             close_cursor(cursor)
-            conn.close()
+            if owns_connection:
+                conn.close()
 
     @staticmethod
     def get_by_id(category_id):
-        conn = get_connection()
+        conn = get_readonly_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)

@@ -1,4 +1,4 @@
-from utils.database import get_connection, get_cursor, close_cursor
+from utils.database import get_connection, get_readonly_connection, get_cursor, close_cursor
 from datetime import datetime
 import time
 import threading
@@ -57,7 +57,7 @@ class Settings:
 
     @staticmethod
     def _fetch_all():
-        conn = get_connection()
+        conn = get_readonly_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)

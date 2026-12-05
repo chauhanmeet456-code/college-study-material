@@ -26,8 +26,10 @@ from models.message import Announcement
 from utils.auth import get_current_user
 from utils.guest_activity import GuestActivity
 from utils.database import (
+    PooledConnection,
     close_cursor,
     get_connection,
+    get_readonly_connection,
     get_cursor,
     is_database_connection_error,
     is_database_unavailable_error,
@@ -288,6 +290,105 @@ def api_search():
         'page': page
     })
 
+_HOMEPAGE_BUNDLE_SQL = """
+    SELECT json_build_object(
+        'announcements', COALESCE((
+            SELECT json_agg(t) FROM (
+                SELECT * FROM announcements WHERE is_active = 1
+                ORDER BY created_at DESC LIMIT 1
+            ) t
+        ), '[]'::json),
+        'subjects', COALESCE((
+            SELECT json_agg(t) FROM (
+                SELECT id, name, code,
+                       (SELECT COUNT(*) FROM subjects WHERE is_active = 1)
+                           AS total_subjects
+                FROM subjects WHERE is_active = 1
+                ORDER BY name ASC LIMIT 6
+            ) t
+        ), '[]'::json),
+        'latest_materials', COALESCE((
+            SELECT json_agg(t) FROM (
+                SELECT m.id, m.title,
+                       COALESCE(SUBSTR(m.description, 1, 81), '') AS description,
+                       m.view_count, m.download_count,
+                       s.name AS subject_name, s.code AS subject_code,
+                       c.name AS category_name
+                FROM materials m
+                JOIN subjects s ON m.subject_id = s.id
+                JOIN categories c ON m.category_id = c.id
+                WHERE m.is_active = 1
+                ORDER BY m.uploaded_at DESC LIMIT 6
+            ) t
+        ), '[]'::json),
+        'featured_materials', COALESCE((
+            SELECT json_agg(t) FROM (
+                SELECT m.id, m.title,
+                       COALESCE(SUBSTR(m.description, 1, 81), '') AS description,
+                       m.view_count, m.download_count,
+                       s.name AS subject_name, s.code AS subject_code,
+                       c.name AS category_name
+                FROM materials m
+                JOIN subjects s ON m.subject_id = s.id
+                JOIN categories c ON m.category_id = c.id
+                WHERE m.is_featured = 1 AND m.is_active = 1
+                ORDER BY m.uploaded_at DESC LIMIT 6
+            ) t
+        ), '[]'::json),
+        'counts', (
+            SELECT row_to_json(t) FROM (
+                SELECT
+                    COUNT(CASE WHEN m.is_active = 1 THEN 1 END)
+                        AS total_materials,
+                    COUNT(CASE WHEN m.is_active = 1 AND c.name = 'Notes'
+                        THEN 1 END) AS total_notes,
+                    (SELECT COUNT(*) FROM users WHERE is_active = 1)
+                        AS total_students
+                FROM materials m
+                LEFT JOIN categories c ON c.id = m.category_id
+            ) t
+        )
+    ) AS bundle
+"""
+_DEFAULT_HOME_FUNCS = (
+    Announcement.get_all_active,
+    Subject.get_homepage_list,
+    Material.get_latest,
+    Material.get_featured,
+    Material.get_homepage_counts,
+)
+
+
+_DEFAULT_GUEST_VIEW_COUNT = GuestActivity.get_view_count
+
+
+def _homepage_methods_unpatched():
+    return (
+        Announcement.get_all_active is _DEFAULT_HOME_FUNCS[0]
+        and Subject.get_homepage_list is _DEFAULT_HOME_FUNCS[1]
+        and Material.get_latest is _DEFAULT_HOME_FUNCS[2]
+        and Material.get_featured is _DEFAULT_HOME_FUNCS[3]
+        and Material.get_homepage_counts is _DEFAULT_HOME_FUNCS[4]
+    )
+
+
+def _fetch_homepage_bundle(conn):
+    cursor = get_cursor(conn)
+    try:
+        cursor.execute(_HOMEPAGE_BUNDLE_SQL)
+        row = cursor.fetchone() or {}
+        bundle = row.get('bundle') or {}
+        return (
+            bundle.get('announcements') or [],
+            bundle.get('subjects') or [],
+            bundle.get('latest_materials') or [],
+            bundle.get('featured_materials') or [],
+            bundle.get('counts') or {},
+        )
+    finally:
+        close_cursor(cursor)
+
+
 @main_bp.route('/', methods=['GET', 'HEAD'])
 def index():
     if request.method == 'HEAD':
@@ -330,6 +431,11 @@ def index():
             return fallback
 
     conn = timed_home_query('database connection', get_connection, None)
+    if isinstance(conn, PooledConnection):
+        try:
+            conn._conn.autocommit = True
+        except Exception:
+            pass
 
     def timed_shared_query(name, callback, fallback):
         if conn is None:
@@ -338,29 +444,61 @@ def index():
         return timed_home_query(name, callback, fallback)
 
     try:
-        announcements = timed_shared_query(
-            'announcements',
-            lambda: Announcement.get_all_active(limit=1, conn=conn),
-            [],
-        )
-        subjects = timed_shared_query(
-            'subjects',
-            lambda: Subject.get_homepage_list(limit=6, conn=conn),
-            [],
-        )
-        latest_materials = timed_shared_query(
-            'latest materials',
-            lambda: Material.get_latest(limit=6, conn=conn),
-            [],
-        )
-        featured_materials = timed_shared_query(
-            'featured materials',
-            lambda: Material.get_featured(limit=6, conn=conn),
-            [],
-        )
-        counts = timed_shared_query(
-            'counts', lambda: Material.get_homepage_counts(conn=conn), {}
-        )
+        bundled = None
+        if (
+            isinstance(conn, PooledConnection)
+            and Config.USE_POSTGRES
+            and _homepage_methods_unpatched()
+        ):
+            bundle_started = time.perf_counter()
+            try:
+                bundled = _fetch_homepage_bundle(conn)
+                homepage_timings['homepage_bundle'] = (
+                    time.perf_counter() - bundle_started
+                ) * 1000
+            except Exception as exc:
+                if not is_database_unavailable_error(exc):
+                    raise
+                if is_database_connection_error(exc):
+                    database_connection_unavailable = True
+                    g.database_unavailable = True
+                logger.warning(
+                    "Homepage batched query unavailable (%s); falling back to individual queries",
+                    type(exc).__name__,
+                )
+
+        if bundled is not None:
+            (
+                announcements,
+                subjects,
+                latest_materials,
+                featured_materials,
+                counts,
+            ) = bundled
+        else:
+            announcements = timed_shared_query(
+                'announcements',
+                lambda: Announcement.get_all_active(limit=1, conn=conn),
+                [],
+            )
+            subjects = timed_shared_query(
+                'subjects',
+                lambda: Subject.get_homepage_list(limit=6, conn=conn),
+                [],
+            )
+            latest_materials = timed_shared_query(
+                'latest materials',
+                lambda: Material.get_latest(limit=6, conn=conn),
+                [],
+            )
+            featured_materials = timed_shared_query(
+                'featured materials',
+                lambda: Material.get_featured(limit=6, conn=conn),
+                [],
+            )
+            counts = timed_shared_query(
+                'counts', lambda: Material.get_homepage_counts(conn=conn), {}
+            )
     finally:
         if conn is not None:
             return_started = time.perf_counter()
@@ -432,19 +570,26 @@ def subjects():
 
 @main_bp.route('/subject/<int:subject_id>')
 def subject_details(subject_id):
-    subject = Subject.get_by_id(subject_id)
-    if not subject:
-        abort(404)
     from models.subject import Category
-    categories = Category.get_all()
-    page = positive_query_int('page')
-    category_filter = request.args.get('category', None)
-    cat_id = None
-    if category_filter:
-        cat = next((c for c in categories if c['name'] == category_filter), None)
-        if cat:
-            cat_id = cat['id']
-    materials, total = Material.get_by_subject(subject_id, category_id=cat_id, page=page, per_page=12)
+
+    conn = get_readonly_connection()
+    try:
+        subject = Subject.get_by_id(subject_id, conn=conn)
+        if not subject:
+            abort(404)
+        categories = Category.get_all(conn=conn)
+        page = positive_query_int('page')
+        category_filter = request.args.get('category', None)
+        cat_id = None
+        if category_filter:
+            cat = next((c for c in categories if c['name'] == category_filter), None)
+            if cat:
+                cat_id = cat['id']
+        materials, total = Material.get_by_subject(
+            subject_id, category_id=cat_id, page=page, per_page=12, conn=conn
+        )
+    finally:
+        conn.close()
     return render_template('subject_details.html', subject=subject, categories=categories,
                            materials=materials, total=total, page=page, current_category=category_filter,
                            current_user=get_current_user(),
@@ -458,35 +603,56 @@ def subject_details(subject_id):
 
 @main_bp.route('/material/<int:material_id>')
 def material_details(material_id):
-    material = Material.get_by_id(material_id)
-    if not material or not material.get('is_active', 1):
-        abort(404)
-    current_user = get_current_user()
-    guest_view_count = GuestActivity.get_view_count()
-    if (
-        guest_view_count is not None
-        and guest_view_count >= Config.GUEST_VIEW_LIMIT
-    ):
-        flash('You have reached the free preview limit. Please register or login to continue viewing materials.', 'warning')
-        return redirect(url_for('auth.login'))
-    material['view_count'] = material.get('view_count', 0)
+    from models.material import Favorite
     from models.subject import Subject as Subj
-    subject = Subj.get_by_id(material['subject_id'])
-    remaining_views = None
-    remaining_downloads = None
-    is_favorited = False
-    if guest_view_count is not None:
-        remaining_views = max(0, Config.GUEST_VIEW_LIMIT - guest_view_count)
-        remaining_downloads = max(0, Config.GUEST_DOWNLOAD_LIMIT - GuestActivity.get_download_count())
-    else:
-        from models.material import Favorite
-        is_favorited = Favorite.is_favorited(current_user['id'], material_id)
+
+    current_user = get_current_user()
+    conn = get_readonly_connection()
+    try:
+        material = Material.get_by_id(material_id, conn=conn)
+        if not material or not material.get('is_active', 1):
+            abort(404)
+        if GuestActivity.get_view_count is _DEFAULT_GUEST_VIEW_COUNT:
+            guest_view_count, guest_download_count = GuestActivity.get_counts(conn=conn)
+        else:
+            guest_view_count = GuestActivity.get_view_count()
+            guest_download_count = (
+                GuestActivity.get_download_count(conn=conn)
+                if guest_view_count is not None
+                else None
+            )
+        if (
+            guest_view_count is not None
+            and guest_view_count >= Config.GUEST_VIEW_LIMIT
+        ):
+            flash('You have reached the free preview limit. Please register or login to continue viewing materials.', 'warning')
+            return redirect(url_for('auth.login'))
+        material['view_count'] = material.get('view_count', 0)
+        subject = Subj.get_by_id(material['subject_id'], conn=conn)
+        remaining_views = None
+        remaining_downloads = None
+        is_favorited = False
+        if guest_view_count is not None:
+            remaining_views = max(0, Config.GUEST_VIEW_LIMIT - guest_view_count)
+            remaining_downloads = max(0, Config.GUEST_DOWNLOAD_LIMIT - guest_download_count)
+        else:
+            is_favorited = Favorite.is_favorited(current_user['id'], material_id, conn=conn)
+    finally:
+        conn.close()
     material['is_favorited'] = is_favorited
     from utils.helpers import is_video_file, get_pdf_page_count
     is_video = is_video_file(material.get('file_name', ''))
-    file_exists = material_file_exists(material)
-    disk_path, _ = resolve_material_disk_path(material)
-    page_count = get_pdf_page_count(disk_path) if file_exists and not is_video else None
+    is_b2_file = (
+        isinstance(material.get('file_path'), str)
+        and material['file_path'].startswith(B2_PATH_PREFIX)
+    )
+    if is_b2_file:
+        disk_path = None
+        file_exists = material_file_exists(material)
+    else:
+        disk_path, _ = resolve_material_disk_path(material)
+        file_exists = bool(disk_path and os.path.isfile(disk_path))
+    page_count = get_pdf_page_count(disk_path) if (file_exists and disk_path and not is_video) else None
     return render_template('material_details.html', material=material, subject=subject, current_user=current_user,
                            remaining_views=remaining_views, remaining_downloads=remaining_downloads,
                            is_video=is_video, file_exists=file_exists, page_count=page_count,
@@ -499,20 +665,30 @@ def material_details(material_id):
 
 @main_bp.route('/material/<int:material_id>/view')
 def view_material(material_id):
-    material = Material.get_by_id(material_id)
-    if not material or not material.get('is_active', 1):
-        abort(404)
     current_user = get_current_user()
-    guest_view_count = GuestActivity.get_view_count()
-    if (
-        guest_view_count is not None
-        and guest_view_count >= Config.GUEST_VIEW_LIMIT
-    ):
-        flash('You have reached the free preview limit. Please register or login to continue viewing materials.', 'warning')
-        return redirect(url_for('auth.login'))
-    Material.increment_view(material_id)
-    GuestActivity.record_view(material_id)
-    subject = Subject.get_by_id(material['subject_id'])
+    conn = get_readonly_connection()
+    try:
+        material = Material.get_by_id(material_id, conn=conn)
+        if not material or not material.get('is_active', 1):
+            abort(404)
+        guest_view_count = (
+            GuestActivity.get_view_count(conn=conn)
+            if GuestActivity.get_view_count is _DEFAULT_GUEST_VIEW_COUNT
+            else GuestActivity.get_view_count()
+        )
+        if (
+            guest_view_count is not None
+            and guest_view_count >= Config.GUEST_VIEW_LIMIT
+        ):
+            flash('You have reached the free preview limit. Please register or login to continue viewing materials.', 'warning')
+            return redirect(url_for('auth.login'))
+        subject = Subject.get_by_id(material['subject_id'], conn=conn)
+    finally:
+        conn.close()
+    guest_session_id = (
+        GuestActivity.get_session_id() if guest_view_count is not None else None
+    )
+    Material.record_view_event(material_id, guest_session_id=guest_session_id)
     remaining_views = None
     if guest_view_count is not None:
         remaining_views = max(
@@ -521,10 +697,18 @@ def view_material(material_id):
     from utils.helpers import is_video_file, get_pdf_page_count
     is_video = is_video_file(material.get('file_name', ''))
 
-    disk_path, rel_path = resolve_material_disk_path(material)
-    file_exists = material_file_exists(material)
+    is_b2_file = (
+        isinstance(material.get('file_path'), str)
+        and material['file_path'].startswith(B2_PATH_PREFIX)
+    )
+    if is_b2_file:
+        disk_path, rel_path = None, material.get('file_path')
+        file_exists = material_file_exists(material)
+    else:
+        disk_path, rel_path = resolve_material_disk_path(material)
+        file_exists = bool(disk_path and os.path.isfile(disk_path))
     file_url = url_for('main.raw_material_file', material_id=material_id)
-    page_count = get_pdf_page_count(disk_path) if file_exists and not is_video else None
+    page_count = get_pdf_page_count(disk_path) if (file_exists and disk_path and not is_video) else None
 
     return render_template(
         'pdf_viewer.html',
@@ -563,12 +747,16 @@ def raw_material_file(material_id):
 
 @main_bp.route('/material/<int:material_id>/download')
 def download_material(material_id):
-    material = Material.get_by_id(material_id)
-    if not material or not material.get('is_active', 1):
-        abort(404)
-    if not GuestActivity.can_download_material():
-        flash('You have reached the free download limit. Please register or login to continue downloading materials.', 'warning')
-        return redirect(url_for('auth.login'))
+    conn = get_readonly_connection()
+    try:
+        material = Material.get_by_id(material_id, conn=conn)
+        if not material or not material.get('is_active', 1):
+            abort(404)
+        if not GuestActivity.can_download_material(conn=conn):
+            flash('You have reached the free download limit. Please register or login to continue downloading materials.', 'warning')
+            return redirect(url_for('auth.login'))
+    finally:
+        conn.close()
 
     is_b2_file = (
         isinstance(material.get('file_path'), str)
@@ -598,8 +786,10 @@ def download_material(material_id):
         flash('The requested file is currently unavailable on the server. Please contact support.', 'warning')
         return redirect(url_for('main.material_details', material_id=material_id))
 
-    Material.increment_download(material_id)
-    GuestActivity.record_download(material_id)
+    guest_session_id = (
+        GuestActivity.get_session_id() if 'user_id' not in session else None
+    )
+    Material.record_download_event(material_id, guest_session_id=guest_session_id)
 
     download_name = material.get('file_name') or (
         os.path.basename(disk_path) if disk_path else 'material-{}'.format(material_id)
@@ -825,15 +1015,23 @@ def service_worker():
 
 @main_bp.route('/explore')
 def explore():
+    conn = get_readonly_connection()
+    try:
+        latest_materials = Material.get_latest(limit=6, conn=conn)
+        popular_materials = Material.get_popular(limit=6, conn=conn)
+        recently_viewed = Material.get_recently_viewed(
+            session.get('guest_session_id'),
+            limit=6,
+            conn=conn,
+        )
+    finally:
+        conn.close()
     return render_template(
         'explore.html',
         current_user=get_current_user(),
-        latest_materials=Material.get_latest(limit=6),
-        popular_materials=Material.get_popular(limit=6),
-        recently_viewed=Material.get_recently_viewed(
-            session.get('guest_session_id'),
-            limit=6,
-        ),
+        latest_materials=latest_materials,
+        popular_materials=popular_materials,
+        recently_viewed=recently_viewed,
         meta_title='Explore Study Materials - StudyHub',
         meta_description=(
             'Search and explore StudyHub notes, assignments, books, '
@@ -875,14 +1073,18 @@ def _material_category_page(category_name, template_name):
     page = positive_query_int('page')
     subject_id = request.args.get('subject_id', type=int) or request.args.get('subject', type=int)
     selected_subject = None
-    if subject_id:
-        selected_subject = Subject.get_by_id(subject_id)
-        if not selected_subject:
-            subject_id = None
-    materials, total = Material.get_by_category_name(
-        category_name, page=page, per_page=12, subject_id=subject_id
-    )
-    all_subjects = Subject.get_all()
+    conn = get_readonly_connection()
+    try:
+        if subject_id:
+            selected_subject = Subject.get_by_id(subject_id, conn=conn)
+            if not selected_subject:
+                subject_id = None
+        materials, total = Material.get_by_category_name(
+            category_name, page=page, per_page=12, subject_id=subject_id, conn=conn
+        )
+        all_subjects = Subject.get_all(conn=conn)
+    finally:
+        conn.close()
     return render_template(
         template_name,
         materials=materials,

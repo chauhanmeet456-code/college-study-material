@@ -1,6 +1,7 @@
 from utils.database import (
     close_cursor,
     get_connection,
+    get_readonly_connection,
     get_cursor,
 )
 from datetime import datetime
@@ -24,7 +25,7 @@ class ContactMessage:
 
     @staticmethod
     def get_all(page=1, per_page=10, read_filter='all'):
-        conn = get_connection()
+        conn = get_readonly_connection()
         cursor = None
         try:
             offset = (page - 1) * per_page
@@ -47,7 +48,7 @@ class ContactMessage:
 
     @staticmethod
     def get_by_id(message_id):
-        conn = get_connection()
+        conn = get_readonly_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)
@@ -120,7 +121,7 @@ class Announcement:
     def get_all_active(limit=5, conn=None):
         owns_connection = conn is None
         if owns_connection:
-            conn = get_connection()
+            conn = get_readonly_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)
@@ -133,7 +134,7 @@ class Announcement:
 
     @staticmethod
     def get_all_admin(search='', status='all', page=1, per_page=10):
-        conn = get_connection()
+        conn = get_readonly_connection()
         cursor = None
         try:
             offset = (page - 1) * per_page
@@ -159,7 +160,7 @@ class Announcement:
 
     @staticmethod
     def get_by_id(announcement_id):
-        conn = get_connection()
+        conn = get_readonly_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)

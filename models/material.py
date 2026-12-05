@@ -1,4 +1,4 @@
-from utils.database import get_connection, get_cursor, close_cursor
+from utils.database import get_connection, get_readonly_connection, get_cursor, close_cursor
 from datetime import datetime
 from config import Config
 
@@ -25,7 +25,7 @@ class Material:
 
     @staticmethod
     def search_suggestions(query, limit=8):
-        conn = get_connection()
+        conn = get_readonly_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)
@@ -69,8 +69,10 @@ class Material:
             conn.close()
 
     @staticmethod
-    def get_by_id(material_id):
-        conn = get_connection()
+    def get_by_id(material_id, conn=None):
+        owns_connection = conn is None
+        if owns_connection:
+            conn = get_readonly_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)
@@ -78,11 +80,12 @@ class Material:
             return cursor.fetchone()
         finally:
             close_cursor(cursor)
-            conn.close()
+            if owns_connection:
+                conn.close()
 
     @staticmethod
     def get_all(filters=None, sort='latest', page=1, per_page=12):
-        conn = get_connection()
+        conn = get_readonly_connection()
         cursor = None
         try:
             offset = (page - 1) * per_page
@@ -122,8 +125,11 @@ class Material:
                 LIMIT ? OFFSET ?
             """, params + [per_page, offset])
             materials = cursor.fetchall()
-            cursor.execute(f"SELECT COUNT(*) as total FROM materials m {where_clause}", params)
-            total = cursor.fetchone()['total']
+            if page == 1 and len(materials) < per_page:
+                total = len(materials)
+            else:
+                cursor.execute(f"SELECT COUNT(*) as total FROM materials m {where_clause}", params)
+                total = cursor.fetchone()['total']
             return materials, total
         finally:
             close_cursor(cursor)
@@ -133,7 +139,7 @@ class Material:
     def get_featured(limit=6, conn=None):
         owns_connection = conn is None
         if owns_connection:
-            conn = get_connection()
+            conn = get_readonly_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)
@@ -160,7 +166,7 @@ class Material:
     def get_latest(limit=6, conn=None):
         owns_connection = conn is None
         if owns_connection:
-            conn = get_connection()
+            conn = get_readonly_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)
@@ -187,7 +193,7 @@ class Material:
     def get_homepage_counts(conn=None):
         owns_connection = conn is None
         if owns_connection:
-            conn = get_connection()
+            conn = get_readonly_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)
@@ -209,8 +215,10 @@ class Material:
                 conn.close()
 
     @staticmethod
-    def get_popular(limit=6):
-        conn = get_connection()
+    def get_popular(limit=6, conn=None):
+        owns_connection = conn is None
+        if owns_connection:
+            conn = get_readonly_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)
@@ -230,13 +238,16 @@ class Material:
             return cursor.fetchall()
         finally:
             close_cursor(cursor)
-            conn.close()
+            if owns_connection:
+                conn.close()
 
     @staticmethod
-    def get_recently_viewed(session_id, limit=6):
+    def get_recently_viewed(session_id, limit=6, conn=None):
         if not session_id:
             return []
-        conn = get_connection()
+        owns_connection = conn is None
+        if owns_connection:
+            conn = get_readonly_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)
@@ -262,11 +273,12 @@ class Material:
             return cursor.fetchall()
         finally:
             close_cursor(cursor)
-            conn.close()
+            if owns_connection:
+                conn.close()
 
     @staticmethod
     def get_by_category(category_id, page=1, per_page=12):
-        conn = get_connection()
+        conn = get_readonly_connection()
         cursor = None
         try:
             offset = (page - 1) * per_page
@@ -281,16 +293,21 @@ class Material:
                 LIMIT ? OFFSET ?
             """, (category_id, per_page, offset))
             materials = cursor.fetchall()
-            cursor.execute("SELECT COUNT(*) as total FROM materials WHERE category_id = ? AND is_active = 1", (category_id,))
-            total = cursor.fetchone()['total']
+            if page == 1 and len(materials) < per_page:
+                total = len(materials)
+            else:
+                cursor.execute("SELECT COUNT(*) as total FROM materials WHERE category_id = ? AND is_active = 1", (category_id,))
+                total = cursor.fetchone()['total']
             return materials, total
         finally:
             close_cursor(cursor)
             conn.close()
 
     @staticmethod
-    def get_by_category_name(category_name, page=1, per_page=12, subject_id=None):
-        conn = get_connection()
+    def get_by_category_name(category_name, page=1, per_page=12, subject_id=None, conn=None):
+        owns_connection = conn is None
+        if owns_connection:
+            conn = get_readonly_connection()
         cursor = None
         try:
             offset = (page - 1) * per_page
@@ -313,21 +330,27 @@ class Material:
                 LIMIT ? OFFSET ?
             """, params + [per_page, offset])
             materials = cursor.fetchall()
-            cursor.execute(f"""
-                SELECT COUNT(*) AS total
-                FROM materials m
-                JOIN categories c ON m.category_id = c.id
-                {where_clause}
-            """, params)
-            total = cursor.fetchone()['total']
+            if page == 1 and len(materials) < per_page:
+                total = len(materials)
+            else:
+                cursor.execute(f"""
+                    SELECT COUNT(*) AS total
+                    FROM materials m
+                    JOIN categories c ON m.category_id = c.id
+                    {where_clause}
+                """, params)
+                total = cursor.fetchone()['total']
             return materials, total
         finally:
             close_cursor(cursor)
-            conn.close()
+            if owns_connection:
+                conn.close()
 
     @staticmethod
-    def get_by_subject(subject_id, category_id=None, page=1, per_page=12):
-        conn = get_connection()
+    def get_by_subject(subject_id, category_id=None, page=1, per_page=12, conn=None):
+        owns_connection = conn is None
+        if owns_connection:
+            conn = get_readonly_connection()
         cursor = None
         try:
             offset = (page - 1) * per_page
@@ -348,12 +371,16 @@ class Material:
                 LIMIT ? OFFSET ?
             """, params + [per_page, offset])
             materials = cursor.fetchall()
-            cursor.execute(f"SELECT COUNT(*) as total FROM materials m {where_clause}", params)
-            total = cursor.fetchone()['total']
+            if page == 1 and len(materials) < per_page:
+                total = len(materials)
+            else:
+                cursor.execute(f"SELECT COUNT(*) as total FROM materials m {where_clause}", params)
+                total = cursor.fetchone()['total']
             return materials, total
         finally:
             close_cursor(cursor)
-            conn.close()
+            if owns_connection:
+                conn.close()
 
     @staticmethod
     def increment_view(material_id):
@@ -374,6 +401,68 @@ class Material:
         try:
             cursor = get_cursor(conn)
             cursor.execute("UPDATE materials SET download_count = download_count + 1 WHERE id = ?", (material_id,))
+            conn.commit()
+        finally:
+            close_cursor(cursor)
+            conn.close()
+
+    @staticmethod
+    def record_view_event(material_id, guest_session_id=None):
+        """Increment view count and optionally log a guest view in one transaction."""
+        conn = get_connection()
+        cursor = None
+        try:
+            cursor = get_cursor(conn)
+            if guest_session_id and Config.USE_POSTGRES:
+                cursor.execute(
+                    "WITH upd AS ("
+                    "UPDATE materials SET view_count = view_count + 1 WHERE id = %s RETURNING id"
+                    ") "
+                    "INSERT INTO guest_views (session_id, material_id) "
+                    "SELECT %s, id FROM upd",
+                    (material_id, guest_session_id),
+                )
+            else:
+                cursor.execute(
+                    "UPDATE materials SET view_count = view_count + 1 WHERE id = ?",
+                    (material_id,),
+                )
+                if guest_session_id:
+                    cursor.execute(
+                        "INSERT INTO guest_views (session_id, material_id) VALUES (?, ?)",
+                        (guest_session_id, material_id),
+                    )
+            conn.commit()
+        finally:
+            close_cursor(cursor)
+            conn.close()
+
+    @staticmethod
+    def record_download_event(material_id, guest_session_id=None):
+        """Increment download count and optionally log a guest download in one transaction."""
+        conn = get_connection()
+        cursor = None
+        try:
+            cursor = get_cursor(conn)
+            if guest_session_id and Config.USE_POSTGRES:
+                cursor.execute(
+                    "WITH upd AS ("
+                    "UPDATE materials SET download_count = download_count + 1 WHERE id = %s RETURNING id"
+                    ") "
+                    "INSERT INTO guest_downloads (session_id, material_id) "
+                    "SELECT %s, id FROM upd",
+                    (material_id, guest_session_id),
+                )
+            else:
+                cursor.execute(
+                    "UPDATE materials SET download_count = download_count + 1 WHERE id = ?",
+                    (material_id,),
+                )
+                if guest_session_id:
+                    cursor.execute(
+                        "INSERT INTO guest_downloads (session_id, material_id) VALUES (?, ?)",
+                        (guest_session_id, material_id),
+                    )
             conn.commit()
         finally:
             close_cursor(cursor)
@@ -444,7 +533,7 @@ class Material:
 
     @staticmethod
     def get_all_admin(search='', subject_id=None, category_id=None, featured=None, status='all', page=1, per_page=10):
-        conn = get_connection()
+        conn = get_readonly_connection()
         cursor = None
         try:
             offset = (page - 1) * per_page
@@ -516,8 +605,10 @@ class Favorite:
             conn.close()
 
     @staticmethod
-    def is_favorited(user_id, material_id):
-        conn = get_connection()
+    def is_favorited(user_id, material_id, conn=None):
+        owns_connection = conn is None
+        if owns_connection:
+            conn = get_readonly_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)
@@ -525,11 +616,12 @@ class Favorite:
             return cursor.fetchone() is not None
         finally:
             close_cursor(cursor)
-            conn.close()
+            if owns_connection:
+                conn.close()
 
     @staticmethod
     def get_by_user(user_id, page=1, per_page=12):
-        conn = get_connection()
+        conn = get_readonly_connection()
         cursor = None
         try:
             offset = (page - 1) * per_page
@@ -554,7 +646,7 @@ class Favorite:
 
     @staticmethod
     def count_by_user(user_id):
-        conn = get_connection()
+        conn = get_readonly_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)

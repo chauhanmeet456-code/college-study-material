@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 
 from utils.database import (
     get_connection,
+    get_readonly_connection,
     get_cursor,
     close_cursor,
     immediate_transaction,
@@ -110,7 +111,7 @@ class UserSession:
 
     @staticmethod
     def get_by_token_hash(token_hash):
-        conn = get_connection()
+        conn = get_readonly_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)
@@ -124,8 +125,44 @@ class UserSession:
             conn.close()
 
     @staticmethod
+    def get_session_with_user(token_hash):
+        """Fetch a session row and its owning user in one read-only round trip."""
+        conn = get_readonly_connection()
+        cursor = None
+        try:
+            cursor = get_cursor(conn)
+            cursor.execute(
+                "SELECT s.*, "
+                "u.id AS u_id, u.name AS u_name, u.email AS u_email, "
+                "u.profile_image AS u_profile_image, u.is_active AS u_is_active, "
+                "u.created_at AS u_created_at, u.last_login AS u_last_login, "
+                "u.deleted_by_user AS u_deleted_by_user "
+                "FROM user_sessions s "
+                "JOIN users u ON u.id = s.user_id "
+                "WHERE s.session_token_hash = ?",
+                (token_hash,),
+            )
+            row = cursor.fetchone()
+            if not row:
+                return None, None
+            user_row = {
+                'id': row.pop('u_id'),
+                'name': row.pop('u_name'),
+                'email': row.pop('u_email'),
+                'profile_image': row.pop('u_profile_image'),
+                'is_active': row.pop('u_is_active'),
+                'created_at': row.pop('u_created_at'),
+                'last_login': row.pop('u_last_login'),
+                'deleted_by_user': row.pop('u_deleted_by_user'),
+            }
+            return row, user_row
+        finally:
+            close_cursor(cursor)
+            conn.close()
+
+    @staticmethod
     def get_by_id(session_id):
-        conn = get_connection()
+        conn = get_readonly_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)

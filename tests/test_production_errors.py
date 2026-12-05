@@ -358,7 +358,7 @@ def test_socketio_authentication_handles_db_error_safely(prod_app):
 
     client = Client(prod_app.wsgi_app, Response)
     client.set_cookie('session', cookie_val, domain='localhost')
-    with patch('utils.realtime.User.get_by_id', side_effect=psycopg.OperationalError('db down')) as mocked_lookup:
+    with patch('utils.realtime.UserSession.get_session_with_user', side_effect=psycopg.OperationalError('db down')) as mocked_lookup:
         r1 = client.get('/socket.io/?EIO=4&transport=polling&t=db1')
         assert r1.status_code == 200
         sid = json.loads(r1.get_data(as_text=True)[1:])['sid']
@@ -930,3 +930,85 @@ def test_b2_profile_presigned_url_sets_image_content_type(monkeypatch):
     assert url == 'https://b2.example.test/signed'
     assert captured['params']['ResponseContentDisposition'] == 'inline'
     assert captured['params']['ResponseContentType'] == 'image/jpeg'
+
+
+def test_socketio_client_uses_websocket_transport_with_polling_fallback():
+    """Verify studyhub.js connects directly via WebSocket to avoid cross-instance polling 400s."""
+    js_path = Path(__file__).resolve().parent.parent / 'static' / 'js' / 'studyhub.js'
+    js_text = js_path.read_text(encoding='utf-8')
+    assert "transports: ['websocket']" in js_text
+    assert "socket.on('connect_error', startPolling)" in js_text
+    assert "socket.on('reconnect_failed', startPolling)" in js_text
+    check = subprocess.run(['node', '--check', str(js_path)], capture_output=True, text=True)
+    assert check.returncode == 0, check.stderr
+
+
+def test_guest_material_view_and_download_single_transaction_and_counts(prod_app, monkeypatch, tmp_path):
+    """Verify single-transaction guest tracking, combined counts, and strict guest limits."""
+    from models.material import Material
+    from utils.database import get_connection
+    from utils.guest_activity import GuestActivity
+
+    upload_dir = tmp_path / 'uploads' / 'notes'
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    sample_pdf = upload_dir / 'algo.pdf'
+    sample_pdf.write_bytes(b'%PDF-1.4\n%test\n')
+    monkeypatch.setattr(Config, 'UPLOAD_FOLDER', str(tmp_path / 'uploads'))
+    monkeypatch.setattr(Config, 'GUEST_VIEW_LIMIT', 2)
+    monkeypatch.setattr(Config, 'GUEST_DOWNLOAD_LIMIT', 2)
+
+    client = prod_app.test_client()
+
+    # Visit details page first: 0 views, 0 downloads
+    d0 = client.get('/material/1')
+    assert d0.status_code == 200
+
+    # First view & download
+    v1 = client.get('/material/1/view')
+    assert v1.status_code == 200
+    dl1 = client.get('/material/1/download')
+    assert dl1.status_code == 200
+
+    with prod_app.app_context():
+        mat = Material.get_by_id(1)
+        assert mat['view_count'] == 1
+        assert mat['download_count'] == 1
+
+    with client.session_transaction() as sess:
+        sid = sess['guest_session_id']
+    with prod_app.test_request_context('/'):
+        from flask import session as req_session
+        req_session['guest_session_id'] = sid
+        assert GuestActivity.get_counts() == (1, 1)
+
+    # Second view & download hit the limit on the 3rd attempt
+    assert client.get('/material/1/view').status_code == 200
+    assert client.get('/material/1/download').status_code == 200
+    v3 = client.get('/material/1/view', follow_redirects=False)
+    assert v3.status_code == 302
+    assert '/login' in v3.headers['Location']
+    dl3 = client.get('/material/1/download', follow_redirects=False)
+    assert dl3.status_code == 302
+    assert '/login' in dl3.headers['Location']
+
+
+def test_authenticated_request_caches_user_from_single_session_lookup(prod_app, monkeypatch):
+    """Verify enforce_session_validity caches current_user without a second User.get_by_id round trip."""
+    from models.user import User
+
+    _, raw_token = _create_active_session(prod_app, user_id=1)
+    client = prod_app.test_client()
+    with client.session_transaction() as sess:
+        sess['user_id'] = 1
+        sess['session_token'] = raw_token
+
+    extra_user_queries = []
+    orig_get_by_id = User.get_by_id
+    monkeypatch.setattr(
+        User,
+        'get_by_id',
+        staticmethod(lambda uid, conn=None: (extra_user_queries.append(uid), orig_get_by_id(uid, conn=conn))[1]),
+    )
+    resp = client.get('/explore')
+    assert resp.status_code == 200
+    assert extra_user_queries == []

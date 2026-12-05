@@ -1,4 +1,4 @@
-from utils.database import get_connection, get_cursor, close_cursor
+from utils.database import get_connection, get_readonly_connection, get_cursor, close_cursor
 from werkzeug.security import generate_password_hash, check_password_hash
 from datetime import datetime
 
@@ -22,7 +22,7 @@ class User:
 
     @staticmethod
     def get_by_email(email):
-        conn = get_connection()
+        conn = get_readonly_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)
@@ -33,8 +33,10 @@ class User:
             conn.close()
 
     @staticmethod
-    def get_by_id(user_id):
-        conn = get_connection()
+    def get_by_id(user_id, conn=None):
+        owns_conn = conn is None
+        if owns_conn:
+            conn = get_readonly_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)
@@ -42,7 +44,8 @@ class User:
             return cursor.fetchone()
         finally:
             close_cursor(cursor)
-            conn.close()
+            if owns_conn:
+                conn.close()
 
     @staticmethod
     def restore(user_id):
@@ -105,7 +108,7 @@ class User:
 
     @staticmethod
     def get_all(search='', status='all', page=1, per_page=10):
-        conn = get_connection()
+        conn = get_readonly_connection()
         cursor = None
         try:
             offset = (page - 1) * per_page

@@ -427,9 +427,11 @@ def create_app():
             )
             return None
 
-        row = _resolve_session(session_token)
+        row, user_row = _resolve_session(session_token)
 
         if row and row.get('status') == UserSession.STATUS_ACTIVE and not _is_expired(row):
+            if user_row and not user_row.get('deleted_by_user'):
+                g._cached_current_user = user_row
             if 'user_id' not in session or session.get('user_id') != row.get('user_id'):
                 # The cookie still holds a live server side session, so the
                 # app may keep using it, but a stale user_id is not trusted.
@@ -443,10 +445,12 @@ def create_app():
             return None
 
         # Either the row is gone, or its status marks it as finished.
-        try:
-            session_row = UserSession.get_by_token_hash(hash_session_token(session_token))
-        except Exception:
-            session_row = None
+        session_row = row
+        if session_row is None:
+            try:
+                session_row = UserSession.get_by_token_hash(hash_session_token(session_token))
+            except Exception:
+                session_row = None
         previous_status = session_row.get('status') if session_row else 'missing'
         session.pop('session_token', None)
         session.pop('session_id', None)
@@ -743,7 +747,7 @@ def _parse_datetime(value):
 
 
 def _resolve_session(token):
-    """Return the live session row for a raw token hash, or None.
+    """Return ``(session_row, user_row)`` for a raw session token, or ``(None, None)``.
 
     Both lifetime policies are enforced here: the absolute expiry
     (``expires_at``) and the idle timeout (``last_activity_at``).  A session
@@ -751,23 +755,25 @@ def _resolve_session(token):
     yet, and the row is flipped to ``expired`` on the next request.
     """
     if not token:
-        return None
+        return None, None
     try:
-        row = UserSession.get_by_token_hash(hash_session_token(token))
+        row, user_row = UserSession.get_session_with_user(hash_session_token(token))
     except Exception:
-        return None
-    if not row or row.get('status') != UserSession.STATUS_ACTIVE:
-        return None
+        return None, None
+    if not row:
+        return None, None
+    if row.get('status') != UserSession.STATUS_ACTIVE:
+        return row, user_row
     now = datetime.now()
     expires_at = _parse_datetime(row.get('expires_at'))
     if expires_at is not None and expires_at < now:
-        return None
+        return row, user_row
     idle = _parse_datetime(row.get('last_activity_at'))
     if idle is not None:
         idle_limit = now - timedelta(minutes=Config.SESSION_IDLE_TIMEOUT_MINUTES)
         if idle < idle_limit:
-            return None
-    return row
+            return row, user_row
+    return row, user_row
 
 
 def _is_expired(row):

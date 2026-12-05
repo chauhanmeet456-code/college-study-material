@@ -29,6 +29,7 @@ class FakePostgresConnection:
         self.alive = True
         self.rollback_fails = rollback_fails
         self.rollback_calls = 0
+        self.autocommit = False
         self.queries = []
         self.pgconn = SimpleNamespace(
             status=psycopg.pq.ConnStatus.OK,
@@ -39,7 +40,8 @@ class FakePostgresConnection:
         self.queries.append(query)
         if self.closed or not self.alive:
             raise psycopg.OperationalError('connection terminated')
-        self.pgconn.transaction_status = psycopg.pq.TransactionStatus.INTRANS
+        if not self.autocommit:
+            self.pgconn.transaction_status = psycopg.pq.TransactionStatus.INTRANS
         return FakeCursor(self)
 
     def rollback(self):
@@ -263,3 +265,29 @@ def test_explicit_url_pool_uses_target_url_without_touching_application_pool(
 
     assert database._tls.pg_pool == [development_pool_marker]
     assert connection in next(iter(database._tls.pg_url_pools.values()))._connections
+
+
+def test_readonly_connection_skips_rollback_and_resets_autocommit(monkeypatch):
+    pool = _pool_with_empty_thread_local(monkeypatch)
+    connection = FakePostgresConnection()
+    connection._studyhub_last_used = time.time()
+    database._tls.pg_pool.append(connection)
+
+    assert database._POOL_HEALTHCHECK_INTERVAL_SECONDS >= 60
+
+    checked_out = pool.get(readonly=True)
+    assert checked_out is connection
+    assert connection.autocommit is True
+
+    connection.execute('SELECT 1')
+    assert (
+        connection.pgconn.transaction_status
+        == psycopg.pq.TransactionStatus.IDLE
+    )
+
+    wrapped = database.PooledConnection(connection, pool)
+    wrapped.close()
+
+    assert connection.rollback_calls == 0
+    assert connection.autocommit is False
+    assert database._tls.pg_pool == [connection]

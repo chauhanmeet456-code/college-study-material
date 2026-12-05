@@ -120,6 +120,12 @@ BEGIN
     ) THEN
         CREATE INDEX IF NOT EXISTS idx_materials_subject_active
             ON materials(subject_id, is_active);
+        CREATE INDEX IF NOT EXISTS idx_materials_subject_active_uploaded
+            ON materials(subject_id, is_active, uploaded_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_materials_featured_active_uploaded
+            ON materials(is_featured, is_active, uploaded_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_materials_active_views_uploaded
+            ON materials(is_active, view_count DESC, uploaded_at DESC);
     END IF;
 END
 $studyhub$;
@@ -167,6 +173,14 @@ CREATE TABLE IF NOT EXISTS guest_downloads (
     downloaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (material_id) REFERENCES materials(id) ON DELETE CASCADE
 );
+
+CREATE INDEX IF NOT EXISTS idx_users_active ON users(is_active);
+CREATE INDEX IF NOT EXISTS idx_subjects_active_name ON subjects(is_active, name ASC);
+CREATE INDEX IF NOT EXISTS idx_favorites_user_created ON favorites(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_announcements_active ON announcements(is_active);
+CREATE INDEX IF NOT EXISTS idx_announcements_active_created ON announcements(is_active, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_guest_views_session_material_viewed ON guest_views(session_id, material_id, viewed_at DESC);
+CREATE INDEX IF NOT EXISTS idx_guest_downloads_session ON guest_downloads(session_id);
 
 CREATE TABLE IF NOT EXISTS settings (
     id SERIAL PRIMARY KEY,

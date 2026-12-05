@@ -261,7 +261,7 @@ def test_approved_remote_app_startup_uses_only_mocked_connection(monkeypatch):
     assert app
     assert connection.closed
     assert connection.commit_count == 1
-    assert len(connection.statements) == 8
+    assert len(connection.statements) == 18
     assert all(
         statement.lstrip().upper().startswith('CREATE INDEX')
         for statement, _params in connection.statements
