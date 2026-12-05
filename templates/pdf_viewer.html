@@ -315,42 +315,48 @@
       <!-- Right Cluster: Controls -->
       <div class="pdf-controls-cluster">
         {% if file_exists %}
-        <!-- In-PDF Search Button -->
-        <button class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1" id="btnToggleSearch" onclick="toggleSearch()" title="Find in Document (Ctrl+F)" aria-label="Search document">
-          <i class="fas fa-search" aria-hidden="true"></i><span class="d-none d-md-inline">Search</span>
-        </button>
-
-        <!-- Page Navigation Group -->
-        <div class="pdf-btn-group" role="group" aria-label="Page navigation">
-          <button class="btn" id="btnPrevPage" onclick="prevPage()" title="Previous page (Left arrow)" aria-label="Previous page" disabled>
-            <i class="fas fa-chevron-left" aria-hidden="true"></i>
+        <div id="pdfjsControlsGroup" class="d-inline-flex align-items-center gap-2 flex-wrap">
+          <!-- In-PDF Search Button -->
+          <button class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1" id="btnToggleSearch" onclick="toggleSearch()" title="Find in Document (Ctrl+F)" aria-label="Search document">
+            <i class="fas fa-search" aria-hidden="true"></i><span class="d-none d-md-inline">Search</span>
           </button>
-          <div class="pdf-indicator d-flex align-items-center gap-1">
-            <label for="pageNumberInput" class="visually-hidden">Page Number</label>
-            <input type="number" id="pageNumberInput" class="pdf-page-num-input" value="1" min="1" max="{{ page_count or 1 }}" onchange="onPageInputChange(this.value)" aria-label="Current Page">
-            <span>/</span>
-            <span id="totalPagesText">{{ page_count or 1 }}</span>
+
+          <!-- Page Navigation Group -->
+          <div class="pdf-btn-group" role="group" aria-label="Page navigation">
+            <button class="btn" id="btnPrevPage" onclick="prevPage()" title="Previous page (Left arrow)" aria-label="Previous page" disabled>
+              <i class="fas fa-chevron-left" aria-hidden="true"></i>
+            </button>
+            <div class="pdf-indicator d-flex align-items-center gap-1">
+              <label for="pageNumberInput" class="visually-hidden">Page Number</label>
+              <input type="number" id="pageNumberInput" class="pdf-page-num-input" value="1" min="1" max="{{ page_count or 1 }}" onchange="onPageInputChange(this.value)" aria-label="Current Page" disabled>
+              <span>/</span>
+              <span id="totalPagesText">{{ page_count or '...' }}</span>
+            </div>
+            <button class="btn" id="btnNextPage" onclick="nextPage()" title="Next page (Right arrow)" aria-label="Next page" disabled>
+              <i class="fas fa-chevron-right" aria-hidden="true"></i>
+            </button>
           </div>
-          <button class="btn" id="btnNextPage" onclick="nextPage()" title="Next page (Right arrow)" aria-label="Next page">
-            <i class="fas fa-chevron-right" aria-hidden="true"></i>
+
+          <!-- Zoom Controls Group -->
+          <div class="pdf-btn-group" role="group" aria-label="Zoom controls">
+            <button class="btn" id="btnZoomOut" onclick="zoomOut()" title="Zoom out" aria-label="Zoom out" disabled>
+              <i class="fas fa-search-minus" aria-hidden="true"></i>
+            </button>
+            <span class="pdf-indicator" id="zoomLevel">100%</span>
+            <button class="btn" id="btnZoomIn" onclick="zoomIn()" title="Zoom in" aria-label="Zoom in" disabled>
+              <i class="fas fa-search-plus" aria-hidden="true"></i>
+            </button>
+          </div>
+
+          <!-- Fit Width -->
+          <button class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1" id="btnFitWidth" onclick="fitWidth()" title="Fit to container width" aria-label="Fit to width" disabled>
+            <i class="fas fa-arrows-alt-h" aria-hidden="true"></i><span class="d-none d-md-inline">Fit Width</span>
           </button>
         </div>
 
-        <!-- Zoom Controls Group -->
-        <div class="pdf-btn-group" role="group" aria-label="Zoom controls">
-          <button class="btn" id="btnZoomOut" onclick="zoomOut()" title="Zoom out" aria-label="Zoom out">
-            <i class="fas fa-search-minus" aria-hidden="true"></i>
-          </button>
-          <span class="pdf-indicator" id="zoomLevel">100%</span>
-          <button class="btn" id="btnZoomIn" onclick="zoomIn()" title="Zoom in" aria-label="Zoom in">
-            <i class="fas fa-search-plus" aria-hidden="true"></i>
-          </button>
-        </div>
+        <span id="pdfFallbackBadge" class="badge bg-secondary-subtle text-secondary border font-mono d-none" title="Rendered using browser built-in PDF viewer">Native Viewer</span>
 
-        <!-- Fit Width & Fullscreen -->
-        <button class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1" id="btnFitWidth" onclick="fitWidth()" title="Fit to container width" aria-label="Fit to width">
-          <i class="fas fa-arrows-alt-h" aria-hidden="true"></i><span class="d-none d-md-inline">Fit Width</span>
-        </button>
+        <!-- Fullscreen -->
         <button class="btn btn-outline-secondary btn-sm" id="btnFullscreen" onclick="toggleFullscreen()" title="Toggle fullscreen view" aria-label="Fullscreen">
           <i class="fas fa-expand" aria-hidden="true"></i>
         </button>
@@ -493,6 +499,7 @@
   let renderedPages = new Set();
   let renderingPages = new Set();
   let isProgrammaticScroll = false;
+  let isFallbackActive = false;
 
   // Search State
   let docPagesTextCache = null;
@@ -501,6 +508,8 @@
   let searchMatches = [];
   let currentMatchIndex = -1;
 
+  const pdfjsControlsGroup = document.getElementById('pdfjsControlsGroup');
+  const fallbackBadge = document.getElementById('pdfFallbackBadge');
   const btnPrev = document.getElementById('btnPrevPage');
   const btnNext = document.getElementById('btnNextPage');
   const btnZoomIn = document.getElementById('btnZoomIn');
@@ -558,30 +567,58 @@
     window.totalPages = totalPages;
     window.currentScale = currentScale;
     window.isFitWidth = isFitWidth;
+    window.isFallbackActive = isFallbackActive;
 
+    const ready = Boolean(pdfDoc) && !isFallbackActive;
     if (pageInput) {
       pageInput.value = currentPage;
       pageInput.max = totalPages;
+      pageInput.disabled = !ready;
     }
     if (totalPagesText) {
       totalPagesText.textContent = totalPages;
     }
     if (btnPrev) {
-      btnPrev.disabled = (currentPage <= 1);
+      btnPrev.disabled = !ready || (currentPage <= 1);
     }
     if (btnNext) {
-      btnNext.disabled = (currentPage >= totalPages);
+      btnNext.disabled = !ready || (currentPage >= totalPages);
     }
     if (btnZoomOut) {
-      btnZoomOut.disabled = (currentScale <= 0.5);
+      btnZoomOut.disabled = !ready || (currentScale <= 0.5);
     }
     if (btnZoomIn) {
-      btnZoomIn.disabled = (currentScale >= 2.0);
+      btnZoomIn.disabled = !ready || (currentScale >= 2.0);
+    }
+    if (btnFitWidth) {
+      btnFitWidth.disabled = !ready;
+    }
+    if (btnToggleSearch) {
+      btnToggleSearch.disabled = !ready;
     }
     if (zoomLevel) {
       const pct = Math.round(currentScale * 100);
       zoomLevel.textContent = isFitWidth ? 'Fit (' + pct + '%)' : pct + '%';
     }
+  }
+
+  function activateNativeFallback() {
+    isFallbackActive = true;
+    window.isFallbackActive = true;
+    closeSearch();
+    if (pdfjsControlsGroup) {
+      pdfjsControlsGroup.classList.remove('d-inline-flex');
+      pdfjsControlsGroup.classList.add('d-none');
+    }
+    if (fallbackBadge) fallbackBadge.classList.remove('d-none');
+    if (canvasWrapper) canvasWrapper.style.display = 'none';
+    if (fallbackIframe) {
+      if (!fallbackIframe.getAttribute('src') || fallbackIframe.getAttribute('src') === 'about:blank') {
+        fallbackIframe.src = fileUrl + '#view=FitH';
+      }
+      fallbackIframe.style.display = 'block';
+    }
+    updateControls();
   }
 
   function highlightPageMatches(p) {
@@ -865,20 +902,21 @@
   }
 
   function prevPage() {
-    if (currentPage <= 1) return;
+    if (!pdfDoc || isFallbackActive || currentPage <= 1) return;
     currentPage--;
     scrollToPage(currentPage, true);
   }
   window.prevPage = prevPage;
 
   function nextPage() {
-    if (currentPage >= totalPages) return;
+    if (!pdfDoc || isFallbackActive || currentPage >= totalPages) return;
     currentPage++;
     scrollToPage(currentPage, true);
   }
   window.nextPage = nextPage;
 
   function onPageInputChange(val) {
+    if (!pdfDoc || isFallbackActive) return;
     const num = parseInt(val, 10);
     if (!isNaN(num) && num >= 1 && num <= totalPages) {
       scrollToPage(num, true);
@@ -958,6 +996,7 @@
   }
 
   function zoomIn() {
+    if (!pdfDoc || isFallbackActive) return;
     isFitWidth = false;
     currentScale = Math.min(Math.round((currentScale + 0.25) * 100) / 100, 2.0);
     applyScaleChange();
@@ -965,6 +1004,7 @@
   window.zoomIn = zoomIn;
 
   function zoomOut() {
+    if (!pdfDoc || isFallbackActive) return;
     isFitWidth = false;
     currentScale = Math.max(Math.round((currentScale - 0.25) * 100) / 100, 0.5);
     applyScaleChange();
@@ -972,6 +1012,7 @@
   window.zoomOut = zoomOut;
 
   function fitWidth() {
+    if (!pdfDoc || isFallbackActive) return;
     isFitWidth = true;
     applyScaleChange();
   }
@@ -1185,7 +1226,7 @@
   window.handleSearchKey = handleSearchKey;
 
   function toggleSearch() {
-    if (!searchBar) return;
+    if (!searchBar || !pdfDoc || isFallbackActive) return;
     if (searchBar.style.display === 'none') {
       searchBar.style.display = 'block';
       if (searchInput) {
@@ -1216,6 +1257,7 @@
 
   // Global Keyboard Shortcuts
   document.addEventListener('keydown', function(e) {
+    if (!pdfDoc || isFallbackActive) return;
     if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
       e.preventDefault();
       toggleSearch();
@@ -1265,6 +1307,7 @@
       totalPages = pdf.numPages;
       window.pdfDoc = pdf;
       window.totalPages = totalPages;
+      updateControls();
 
       pdfDoc.getPage(1).then(function(p1) {
         const vp = p1.getViewport({ scale: 1.0 });
@@ -1272,7 +1315,16 @@
         basePageHeight = vp.height;
 
         if (canvasWrapper) canvasWrapper.style.display = 'flex';
-        if (fallbackIframe) fallbackIframe.style.display = 'none';
+        if (fallbackIframe) {
+          fallbackIframe.style.display = 'none';
+          // Unload background native PDF plugin so only one authoritative PDF.js viewer stays active
+          fallbackIframe.src = 'about:blank';
+        }
+        if (pdfjsControlsGroup) {
+          pdfjsControlsGroup.classList.remove('d-none');
+          pdfjsControlsGroup.classList.add('d-inline-flex');
+        }
+        if (fallbackBadge) fallbackBadge.classList.add('d-none');
 
         setupAllPageContainers();
         renderSinglePage(1);
@@ -1281,12 +1333,14 @@
         }
       }).catch(function(err) {
         console.error('Error fetching page 1 viewport:', err);
+        activateNativeFallback();
       });
     }).catch(function(err) {
       console.warn('PDF.js loading failed, using native iframe fallback:', err);
-      if (canvasWrapper) canvasWrapper.style.display = 'none';
-      if (fallbackIframe) fallbackIframe.style.display = 'block';
+      activateNativeFallback();
     });
+  } else if (fallbackIframe) {
+    activateNativeFallback();
   }
 })();
 </script>

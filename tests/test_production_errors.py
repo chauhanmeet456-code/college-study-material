@@ -1012,3 +1012,221 @@ def test_authenticated_request_caches_user_from_single_session_lookup(prod_app, 
     resp = client.get('/explore')
     assert resp.status_code == 200
     assert extra_user_queries == []
+
+
+def test_csp_allows_configured_b2_endpoint_in_connect_and_frame_src_without_wildcards(prod_app, monkeypatch):
+    """Ensure CSP connect-src, frame-src, and media-src allow the exact Backblaze B2 origin without wildcards."""
+    monkeypatch.setitem(prod_app.config, 'B2_ENDPOINT_URL', 'https://s3.eu-central-003.backblazeb2.com')
+    resp = prod_app.test_client().get('/')
+    assert resp.status_code == 200
+    csp = resp.headers.get('Content-Security-Policy', '')
+    assert '*' not in csp
+
+    directives = {
+        part.strip().split(' ', 1)[0]: part.strip()
+        for part in csp.split(';')
+        if part.strip()
+    }
+    for key in ('connect-src', 'frame-src', 'media-src'):
+        assert 'https://s3.eu-central-003.backblazeb2.com' in directives[key]
+
+    # Custom B2 endpoint origin is also reflected without wildcards
+    monkeypatch.setitem(prod_app.config, 'B2_ENDPOINT_URL', 'https://s3.us-west-004.backblazeb2.com/extra/ignored')
+    resp_custom = prod_app.test_client().get('/')
+    csp_custom = resp_custom.headers.get('Content-Security-Policy', '')
+    assert '*' not in csp_custom
+    custom_directives = {
+        part.strip().split(' ', 1)[0]: part.strip()
+        for part in csp_custom.split(';')
+        if part.strip()
+    }
+    assert 'https://s3.us-west-004.backblazeb2.com' in custom_directives['connect-src']
+    assert '/extra/ignored' not in custom_directives['connect-src']
+
+
+def test_pdf_viewer_toolbar_and_native_fallback_behavior(prod_app, monkeypatch, tmp_path):
+    """Verify PDF.js single-toolbar state sync and hiding of duplicate controls in native fallback mode."""
+    import re
+    from utils.database import get_connection
+
+    class FakeB2Storage:
+        is_configured = True
+        bucket_name = 'studyhub-storage-2026'
+
+        def object_exists(self, key):
+            return key == 'materials/1/algo.pdf'
+
+        def get_presigned_url(self, key, download_name=None, inline=True):
+            return 'https://s3.eu-central-003.backblazeb2.com/studyhub-storage-2026/' + key
+
+    monkeypatch.setattr('routes.main.get_storage', lambda: FakeB2Storage())
+    with prod_app.app_context():
+        conn = get_connection()
+        conn.execute("UPDATE materials SET file_path = 'b2://materials/1/algo.pdf' WHERE id = 1")
+        conn.commit()
+        conn.close()
+
+    resp = prod_app.test_client().get('/material/1/view')
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert 'id="pdfjsControlsGroup"' in html
+    assert 'id="pdfFallbackBadge"' in html
+    assert '<iframe src="/material/1/file#view=FitH"' in html
+
+    scripts = re.findall(r'<script>(.*?)</script>', html, re.DOTALL)
+    viewer_script = next(s for s in scripts if 'pdfjsLib.getDocument' in s)
+    script_file = tmp_path / 'viewer_inline.js'
+    script_file.write_text(viewer_script, encoding='utf-8')
+    syntax = subprocess.run(['node', '--check', str(script_file)], capture_output=True, text=True)
+    assert syntax.returncode == 0, syntax.stderr
+
+    node_test = r"""
+    const fs = require('fs');
+    const vm = require('vm');
+    const code = fs.readFileSync(process.argv[1], 'utf8');
+
+    function runViewer(shouldFail) {
+        function makeClassList(initial = []) {
+            const set = new Set(initial);
+            return {
+                add: (...cs) => cs.forEach(c => set.add(c)),
+                remove: (...cs) => cs.forEach(c => set.delete(c)),
+                contains: (c) => set.has(c),
+                _set: set,
+            };
+        }
+        function makeEl(id, extra = {}) {
+            return Object.assign({
+                id,
+                value: '1',
+                max: '1',
+                disabled: false,
+                textContent: '',
+                innerHTML: '',
+                style: { setProperty() {} },
+                classList: makeClassList(),
+                attributes: {},
+                setAttribute(k, v) { this.attributes[k] = String(v); },
+                getAttribute(k) { return this.attributes[k] || null; },
+                addEventListener() {},
+                querySelector() { return null; },
+                querySelectorAll() { return []; },
+                appendChild() {},
+                focus() {},
+                scrollTo() {},
+                scrollTop: 0,
+                scrollHeight: 1000,
+                clientWidth: 900,
+                clientHeight: 700,
+                offsetHeight: 1000,
+            }, extra);
+        }
+
+        const els = {
+            pdfjsControlsGroup: makeEl('pdfjsControlsGroup', { classList: makeClassList(['d-inline-flex']) }),
+            pdfFallbackBadge: makeEl('pdfFallbackBadge', { classList: makeClassList(['d-none']) }),
+            btnPrevPage: makeEl('btnPrevPage'),
+            btnNextPage: makeEl('btnNextPage'),
+            btnZoomIn: makeEl('btnZoomIn'),
+            btnZoomOut: makeEl('btnZoomOut'),
+            btnFitWidth: makeEl('btnFitWidth'),
+            btnToggleSearch: makeEl('btnToggleSearch'),
+            pageNumberInput: makeEl('pageNumberInput', { value: '1' }),
+            totalPagesText: makeEl('totalPagesText', { textContent: '...' }),
+            zoomLevel: makeEl('zoomLevel', { textContent: '100%' }),
+            pdfContainer: makeEl('pdfContainer'),
+            pdfCanvasWrapper: makeEl('pdfCanvasWrapper', { style: { display: 'none' } }),
+            pdfPagesContainer: makeEl('pdfPagesContainer'),
+            pdfPageContainer: makeEl('pdfPageContainer'),
+            pdfCanvas: makeEl('pdfCanvas', { getContext: () => ({}) }),
+            pdfTextLayer: makeEl('pdfTextLayer', { style: { setProperty() {} } }),
+            pdfLoadingSpinner: makeEl('pdfLoadingSpinner'),
+            pdfFallbackIframe: makeEl('pdfFallbackIframe', {
+                attributes: { src: '/material/1/file#view=FitH' },
+                style: { display: 'none' },
+                set src(v) { this.attributes.src = v; },
+                get src() { return this.attributes.src; },
+            }),
+            pdfSearchBar: makeEl('pdfSearchBar', { style: { display: 'none' } }),
+            pdfSearchInput: makeEl('pdfSearchInput'),
+            pdfSearchStatus: makeEl('pdfSearchStatus'),
+            btnPrevMatch: makeEl('btnPrevMatch'),
+            btnNextMatch: makeEl('btnNextMatch'),
+        };
+
+        const documentMock = {
+            getElementById: (id) => els[id] || null,
+            querySelectorAll: () => [],
+            createElement: (tag) => makeEl(tag),
+            addEventListener() {},
+        };
+
+        const pdfjsMock = {
+            GlobalWorkerOptions: { workerSrc: '' },
+            renderTextLayer: () => ({ promise: Promise.resolve() }),
+            getDocument: () => ({
+                promise: shouldFail
+                    ? Promise.reject(Object.assign(new Error('Failed to fetch'), { name: 'UnknownErrorException' }))
+                    : Promise.resolve({
+                        numPages: 42,
+                        getPage: () => Promise.resolve({
+                            getViewport: ({ scale }) => ({ width: 612 * scale, height: 792 * scale, scale }),
+                            render: () => ({ promise: Promise.resolve() }),
+                            getTextContent: () => Promise.resolve({ items: [{ str: 'Digital Marketing study notes' }] }),
+                        }),
+                    }),
+            }),
+        };
+
+        const windowMock = {
+            innerWidth: 1280,
+            devicePixelRatio: 1,
+            pdfjsLib: pdfjsMock,
+            addEventListener() {},
+        };
+
+        const ctx = vm.createContext({
+            window: windowMock,
+            pdfjsLib: pdfjsMock,
+            document: documentMock,
+            console: { log() {}, warn() {}, error() {} },
+            setTimeout,
+            clearTimeout,
+            Promise,
+            Set,
+            Math,
+            parseInt,
+            isNaN,
+            RegExp,
+        });
+        vm.runInContext(code, ctx);
+        return new Promise((resolve) => setTimeout(() => resolve({ els, windowMock }), 40));
+    }
+
+    (async () => {
+        // 1. Success path: single authoritative PDF.js toolbar synced to 42 pages and zoom/nav/search
+        const ok = await runViewer(false);
+        if (String(ok.els.totalPagesText.textContent) !== '42') throw new Error('Expected 42 pages, got ' + ok.els.totalPagesText.textContent);
+        if (ok.els.pdfFallbackIframe.src !== 'about:blank') throw new Error('Expected iframe unloaded, got ' + ok.els.pdfFallbackIframe.src);
+        if (ok.els.pdfjsControlsGroup.classList.contains('d-none')) throw new Error('Controls should stay visible');
+        ok.windowMock.zoomIn();
+        if (ok.els.zoomLevel.textContent !== '125%') throw new Error('Expected 125% zoom, got ' + ok.els.zoomLevel.textContent);
+        ok.windowMock.onPageInputChange('13');
+        if (ok.els.pageNumberInput.value !== 13 && ok.els.pageNumberInput.value !== '13') throw new Error('Expected page 13');
+        ok.windowMock.fitWidth();
+        if (!String(ok.els.zoomLevel.textContent).startsWith('Fit (')) throw new Error('Expected Fit zoom');
+
+        // 2. Fallback path: hides duplicate PDF.js controls, prevents 175% fake zoom, enables native iframe
+        const fb = await runViewer(true);
+        if (!fb.windowMock.isFallbackActive) throw new Error('Expected fallback active');
+        if (!fb.els.pdfjsControlsGroup.classList.contains('d-none')) throw new Error('Expected PDF.js controls hidden');
+        if (fb.els.pdfFallbackBadge.classList.contains('d-none')) throw new Error('Expected Native Viewer badge visible');
+        if (fb.els.pdfFallbackIframe.style.display !== 'block') throw new Error('Expected iframe visible');
+        fb.windowMock.zoomIn();
+        fb.windowMock.zoomIn();
+        fb.windowMock.zoomIn();
+        if (fb.els.zoomLevel.textContent !== '100%') throw new Error('Zoom should remain guarded in fallback');
+    })().catch((err) => { console.error(err); process.exit(1); });
+    """
+    sim = subprocess.run(['node', '-e', node_test, str(script_file)], capture_output=True, text=True)
+    assert sim.returncode == 0, sim.stderr

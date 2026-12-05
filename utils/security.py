@@ -20,12 +20,15 @@ from flask import (
     abort,
     current_app,
     flash,
+    has_app_context,
     redirect,
     request,
     session,
     url_for,
 )
 from markupsafe import Markup
+
+from config import Config
 
 CSRF_SESSION_KEY = '_csrf_token'
 CSRF_FIELD_NAME = 'csrf_token'
@@ -185,6 +188,30 @@ def get_rate_limit_status(scope, identifier, window_seconds):
 
 # --- Security headers ------------------------------------------------------
 
+def _b2_csp_origins():
+    """Return exact HTTPS origins for configured Backblaze B2 S3 endpoints."""
+    candidates = []
+    if has_app_context():
+        candidates.append(current_app.config.get('B2_ENDPOINT_URL', ''))
+    candidates.append(getattr(Config, 'B2_ENDPOINT_URL', ''))
+    candidates.append('https://s3.eu-central-003.backblazeb2.com')
+
+    origins = []
+    for raw in candidates:
+        text = str(raw or '').strip()
+        if not text:
+            continue
+        try:
+            parsed = urlsplit(text)
+        except ValueError:
+            continue
+        if parsed.scheme.lower() == 'https' and parsed.netloc and '*' not in parsed.netloc:
+            origin = f'https://{parsed.netloc}'
+            if origin not in origins:
+                origins.append(origin)
+    return ' '.join(origins)
+
+
 def apply_security_headers(response):
     """Add hardening headers to every response."""
     response.headers.setdefault('X-Content-Type-Options', 'nosniff')
@@ -195,15 +222,16 @@ def apply_security_headers(response):
         'geolocation=(self), microphone=(), camera=()',
     )
     response.headers.setdefault('Accept-Ranges', 'bytes')
+    b2_origins = _b2_csp_origins()
     csp = (
         "default-src 'self'; "
         "img-src 'self' data: https:; "
-        "media-src 'self' data:; "
+        f"media-src 'self' data: {b2_origins}; "
         "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://fonts.googleapis.com; "
         "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdn.socket.io; "
         "font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com; "
-        "frame-src 'self' https://maps.google.com https://www.google.com https://www.openstreetmap.org https://s3.eu-central-003.backblazeb2.com; "
-        "connect-src 'self' https://cdn.jsdelivr.net https://cdn.socket.io wss: ws:; "
+        f"frame-src 'self' https://maps.google.com https://www.google.com https://www.openstreetmap.org {b2_origins}; "
+        f"connect-src 'self' https://cdn.jsdelivr.net https://cdn.socket.io wss: ws: {b2_origins}; "
         "form-action 'self'"
     )
     response.headers.setdefault('Content-Security-Policy', csp)
