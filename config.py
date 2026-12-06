@@ -289,6 +289,16 @@ class Config:
         'SOCKETIO_MESSAGE_QUEUE', os.getenv('REDIS_URL', '')
     ).strip()
     SOCKETIO_CORS_ORIGINS = os.getenv('SOCKETIO_CORS_ORIGINS', '').strip()
+    CACHE_ENABLED = (
+        _is_truthy(os.getenv('CACHE_ENABLED'))
+        if os.getenv('CACHE_ENABLED') is not None
+        else True
+    )
+    CACHE_DEFAULT_TTL = _positive_int(os.getenv('CACHE_DEFAULT_TTL', '60'), 60)
+    CACHE_MAX_ITEMS = _positive_int(os.getenv('CACHE_MAX_ITEMS', '512'), 512)
+    CACHE_REDIS_URL = os.getenv(
+        'CACHE_REDIS_URL', os.getenv('REDIS_URL', '')
+    ).strip()
     RENDER_EXTERNAL_URL = os.getenv('RENDER_EXTERNAL_URL', '').strip().rstrip('/')
 
     # Configurable upload storage directory (supports Render Persistent Disk, e.g. /var/data/uploads)

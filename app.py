@@ -53,6 +53,7 @@ from utils.security import (
 from utils.cookie_consent import get_cookie_preferences
 from utils.realtime import init_socketio
 from utils.google_oauth import google_oauth_enabled, init_google_oauth
+from utils.cache import cache_clear, configure_cache
 from utils.seo import build_seo_context, clean_meta_description
 import utils.storage
 from utils.storage import B2StorageError, b2_key, is_b2_path
@@ -71,6 +72,7 @@ SKIP_SESSION_CHECK_ENDPOINTS = {
     'auth.register',
     'auth.logout',
     'auth.google_login',
+    'auth.google_register',
     'auth.google_callback',
     'auth.send_otp',
     'auth.verify_otp',
@@ -131,6 +133,11 @@ def create_app():
     app.config['REMEMBER_COOKIE_SECURE'] = Config.SESSION_COOKIE_SECURE
     app.config['FORCE_HTTPS'] = Config.FORCE_HTTPS
     app.config['PREFERRED_URL_SCHEME'] = Config.PREFERRED_URL_SCHEME
+    configure_cache(
+        max_items=app.config.get('CACHE_MAX_ITEMS', 512),
+        default_ttl=app.config.get('CACHE_DEFAULT_TTL', 60),
+    )
+    cache_clear()
     init_google_oauth(app)
 
     os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
@@ -281,7 +288,7 @@ def create_app():
                     'db_fetch_ms=%.1f db_query_ms=%.1f db_slowest_ms=%.1f '
                     'db_slowest_operation=%s db_slowest_query=%s '
                     'db_pool_metrics=%s '
-                    'template_timings=%s storage_timings=%s '
+                    'template_timings=%s storage_timings=%s cache_metrics=%s '
                     'response_bytes=%s homepage_timings=%s',
                     getattr(g, 'request_id', 'unknown'),
                     request.method,
@@ -301,6 +308,7 @@ def create_app():
                     json.dumps(pool_metrics, sort_keys=True),
                     json.dumps(getattr(g, 'template_timings', {}), sort_keys=True),
                     json.dumps(getattr(g, 'storage_timings', {}), sort_keys=True),
+                    json.dumps(getattr(g, 'cache_metrics', {}), sort_keys=True),
                     response.content_length,
                     json.dumps(getattr(g, 'homepage_timings', {}), sort_keys=True),
                 )

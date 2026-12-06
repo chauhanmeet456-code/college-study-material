@@ -4,6 +4,7 @@ from datetime import datetime
 
 from werkzeug.security import generate_password_hash
 
+from utils.cache import cache_invalidate
 from utils.database import get_readonly_connection, get_cursor, close_cursor, immediate_transaction
 
 
@@ -43,6 +44,21 @@ class OAuthAccount:
                 (email.lower(),),
             )
             return cursor.fetchone()
+        finally:
+            close_cursor(cursor)
+            conn.close()
+
+    @staticmethod
+    def has_provider_link(user_id, provider):
+        conn = get_readonly_connection()
+        cursor = None
+        try:
+            cursor = get_cursor(conn)
+            cursor.execute(
+                'SELECT 1 AS linked FROM user_oauth_accounts WHERE user_id = ? AND provider = ? LIMIT 1',
+                (user_id, provider),
+            )
+            return cursor.fetchone() is not None
         finally:
             close_cursor(cursor)
             conn.close()
@@ -91,5 +107,6 @@ class OAuthAccount:
             finally:
                 close_cursor(cursor)
 
+        cache_invalidate('materials:homepage_counts', 'homepage:')
         from models.user import User
         return User.get_by_id(user_id)

@@ -427,7 +427,7 @@ def test_google_oauth_callback_uses_https_and_completes_over_render(isolated_htt
     assert start.status_code == 302
     assert fake_google.captured_redirect_uri == 'https://college-study-material.onrender.com/google/callback'
 
-    cb = client.get('/google/callback', base_url=base, headers=https_headers)
+    cb = client.get('/google/callback?state=xyz', base_url=base, headers=https_headers)
     assert cb.status_code == 302
     profile_res = client.get('/profile', base_url=base, headers=https_headers)
     assert profile_res.status_code == 200

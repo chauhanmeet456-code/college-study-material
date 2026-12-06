@@ -1,3 +1,4 @@
+from utils.cache import cache_get, cache_invalidate, cache_set
 from utils.database import get_connection, get_readonly_connection, get_cursor, close_cursor
 from datetime import datetime
 from config import Config
@@ -21,6 +22,7 @@ class Material:
         if is_active:
             from models.notification import notify_material_published
             notify_material_published(material_id)
+        cache_invalidate('materials:', 'subjects:with_counts', 'homepage:')
         return material_id
 
     @staticmethod
@@ -70,6 +72,10 @@ class Material:
 
     @staticmethod
     def get_by_id(material_id, conn=None):
+        cache_key = f'materials:id={int(material_id)}'
+        cached = cache_get(cache_key)
+        if cached is not None:
+            return cached
         owns_connection = conn is None
         if owns_connection:
             conn = get_readonly_connection()
@@ -77,7 +83,10 @@ class Material:
         try:
             cursor = get_cursor(conn)
             cursor.execute("SELECT * FROM materials WHERE id = ?", (material_id,))
-            return cursor.fetchone()
+            row = cursor.fetchone()
+            if row is not None:
+                cache_set(cache_key, dict(row), ttl=60)
+            return row
         finally:
             close_cursor(cursor)
             if owns_connection:
@@ -137,6 +146,11 @@ class Material:
 
     @staticmethod
     def get_featured(limit=6, conn=None):
+        cache_key = f'materials:featured:limit={int(limit)}'
+        if conn is None:
+            cached = cache_get(cache_key)
+            if cached is not None:
+                return cached
         owns_connection = conn is None
         if owns_connection:
             conn = get_readonly_connection()
@@ -156,7 +170,10 @@ class Material:
                 ORDER BY m.uploaded_at DESC
                 LIMIT ?
             """, (limit,))
-            return cursor.fetchall()
+            rows = cursor.fetchall()
+            if owns_connection:
+                cache_set(cache_key, [dict(r) for r in rows], ttl=60)
+            return rows
         finally:
             close_cursor(cursor)
             if owns_connection:
@@ -164,6 +181,11 @@ class Material:
 
     @staticmethod
     def get_latest(limit=6, conn=None):
+        cache_key = f'materials:latest:limit={int(limit)}'
+        if conn is None:
+            cached = cache_get(cache_key)
+            if cached is not None:
+                return cached
         owns_connection = conn is None
         if owns_connection:
             conn = get_readonly_connection()
@@ -183,7 +205,10 @@ class Material:
                 ORDER BY m.uploaded_at DESC
                 LIMIT ?
             """, (limit,))
-            return cursor.fetchall()
+            rows = cursor.fetchall()
+            if owns_connection:
+                cache_set(cache_key, [dict(r) for r in rows], ttl=60)
+            return rows
         finally:
             close_cursor(cursor)
             if owns_connection:
@@ -191,6 +216,11 @@ class Material:
 
     @staticmethod
     def get_homepage_counts(conn=None):
+        cache_key = 'materials:homepage_counts'
+        if conn is None:
+            cached = cache_get(cache_key)
+            if cached is not None:
+                return cached
         owns_connection = conn is None
         if owns_connection:
             conn = get_readonly_connection()
@@ -208,7 +238,10 @@ class Material:
                 FROM materials m
                 LEFT JOIN categories c ON c.id = m.category_id
             """)
-            return cursor.fetchone() or {}
+            row = cursor.fetchone() or {}
+            if owns_connection:
+                cache_set(cache_key, dict(row), ttl=45)
+            return row
         finally:
             close_cursor(cursor)
             if owns_connection:
@@ -216,6 +249,11 @@ class Material:
 
     @staticmethod
     def get_popular(limit=6, conn=None):
+        cache_key = f'materials:popular:limit={int(limit)}'
+        if conn is None:
+            cached = cache_get(cache_key)
+            if cached is not None:
+                return cached
         owns_connection = conn is None
         if owns_connection:
             conn = get_readonly_connection()
@@ -235,7 +273,10 @@ class Material:
                 ORDER BY m.view_count DESC, m.uploaded_at DESC
                 LIMIT ?
             """, (limit,))
-            return cursor.fetchall()
+            rows = cursor.fetchall()
+            if owns_connection:
+                cache_set(cache_key, [dict(r) for r in rows], ttl=60)
+            return rows
         finally:
             close_cursor(cursor)
             if owns_connection:
@@ -393,6 +434,7 @@ class Material:
         finally:
             close_cursor(cursor)
             conn.close()
+        cache_invalidate(f'materials:id={int(material_id)}', 'materials:popular:', 'materials:latest:', 'materials:featured:', 'homepage:')
 
     @staticmethod
     def increment_download(material_id):
@@ -405,6 +447,7 @@ class Material:
         finally:
             close_cursor(cursor)
             conn.close()
+        cache_invalidate(f'materials:id={int(material_id)}', 'materials:popular:', 'materials:latest:', 'materials:featured:', 'homepage:')
 
     @staticmethod
     def record_view_event(material_id, guest_session_id=None):
@@ -436,6 +479,7 @@ class Material:
         finally:
             close_cursor(cursor)
             conn.close()
+        cache_invalidate(f'materials:id={int(material_id)}', 'materials:popular:', 'materials:latest:', 'materials:featured:', 'homepage:')
 
     @staticmethod
     def record_download_event(material_id, guest_session_id=None):
@@ -467,6 +511,7 @@ class Material:
         finally:
             close_cursor(cursor)
             conn.close()
+        cache_invalidate(f'materials:id={int(material_id)}', 'materials:popular:', 'materials:latest:', 'materials:featured:', 'homepage:')
 
     @staticmethod
     def update(material_id, **kwargs):
@@ -503,6 +548,7 @@ class Material:
         if not was_active and kwargs.get('is_active'):
             from models.notification import notify_material_published
             notify_material_published(material_id)
+        cache_invalidate('materials:', 'subjects:with_counts', 'homepage:')
 
     @staticmethod
     def update_file(material_id, file_name, file_path, file_type, file_size):
@@ -518,6 +564,7 @@ class Material:
         finally:
             close_cursor(cursor)
             conn.close()
+        cache_invalidate('materials:', 'subjects:with_counts', 'homepage:')
 
     @staticmethod
     def delete(material_id):
@@ -530,6 +577,7 @@ class Material:
         finally:
             close_cursor(cursor)
             conn.close()
+        cache_invalidate('materials:', 'subjects:with_counts', 'homepage:')
 
     @staticmethod
     def get_all_admin(search='', subject_id=None, category_id=None, featured=None, status='all', page=1, per_page=10):

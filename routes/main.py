@@ -42,6 +42,7 @@ from utils.cookie_consent import (
     serialize_cookie_preferences,
 )
 from utils.helpers import positive_query_int
+from utils.cache import cache_get, cache_set, is_cache_enabled
 from utils.storage import B2_PATH_PREFIX, B2StorageError, b2_key, get_storage
 from utils.seo import absolute_public_url
 
@@ -383,6 +384,7 @@ _DEFAULT_HOME_FUNCS = (
 
 
 _DEFAULT_GUEST_VIEW_COUNT = GuestActivity.get_view_count
+_DEFAULT_GET_CONNECTION = get_connection
 
 
 def _homepage_methods_unpatched():
@@ -420,117 +422,155 @@ def index():
     homepage_timings = {}
     g.homepage_timings = homepage_timings
 
-    def timed_home_query(name, callback, fallback):
-        started = time.perf_counter()
-        try:
-            return optional_home_query(name, callback, fallback)
-        finally:
-            homepage_timings[name] = (
-                time.perf_counter() - started
-            ) * 1000
+    cacheable_homepage = (
+        is_cache_enabled()
+        and _homepage_methods_unpatched()
+        and get_connection is _DEFAULT_GET_CONNECTION
+    )
+    cached_bundle = None
+    if cacheable_homepage:
+        cache_started = time.perf_counter()
+        cached_bundle = cache_get('homepage:bundle:v1')
+        homepage_timings['homepage_cache_lookup'] = (
+            time.perf_counter() - cache_started
+        ) * 1000
 
-    database_connection_unavailable = False
-
-    def optional_home_query(name, callback, fallback):
-        nonlocal database_connection_unavailable
-        if database_connection_unavailable:
-            return fallback
-        try:
-            return callback()
-        except Exception as exc:
-            if not is_database_unavailable_error(exc):
-                raise
-            connection_error = is_database_connection_error(exc)
-            if not connection_error and conn is not None:
-                conn.rollback()
-            database_connection_unavailable = connection_error
-            if database_connection_unavailable:
-                g.database_unavailable = True
-            logger.warning(
-                "Homepage %s query unavailable (%s); using fallback data",
-                name,
-                type(exc).__name__,
-            )
-            return fallback
-
-    conn = timed_home_query('database connection', get_connection, None)
-    if isinstance(conn, PooledConnection):
-        try:
-            conn._conn.autocommit = True
-        except Exception:
-            pass
-
-    def timed_shared_query(name, callback, fallback):
-        if conn is None:
-            homepage_timings[name] = 0.0
-            return fallback
-        return timed_home_query(name, callback, fallback)
-
-    try:
-        bundled = None
-        if (
-            isinstance(conn, PooledConnection)
-            and Config.USE_POSTGRES
-            and _homepage_methods_unpatched()
-        ):
-            bundle_started = time.perf_counter()
+    if isinstance(cached_bundle, dict):
+        announcements = cached_bundle.get('announcements') or []
+        subjects = cached_bundle.get('subjects') or []
+        latest_materials = cached_bundle.get('latest_materials') or []
+        featured_materials = cached_bundle.get('featured_materials') or []
+        counts = cached_bundle.get('counts') or {}
+    else:
+        def timed_home_query(name, callback, fallback):
+            started = time.perf_counter()
             try:
-                bundled = _fetch_homepage_bundle(conn)
-                homepage_timings['homepage_bundle'] = (
-                    time.perf_counter() - bundle_started
+                return optional_home_query(name, callback, fallback)
+            finally:
+                homepage_timings[name] = (
+                    time.perf_counter() - started
                 ) * 1000
+
+        database_connection_unavailable = False
+
+        def optional_home_query(name, callback, fallback):
+            nonlocal database_connection_unavailable
+            if database_connection_unavailable:
+                return fallback
+            try:
+                return callback()
             except Exception as exc:
                 if not is_database_unavailable_error(exc):
                     raise
-                if is_database_connection_error(exc):
-                    database_connection_unavailable = True
+                connection_error = is_database_connection_error(exc)
+                if not connection_error and conn is not None:
+                    conn.rollback()
+                database_connection_unavailable = connection_error
+                if database_connection_unavailable:
                     g.database_unavailable = True
                 logger.warning(
-                    "Homepage batched query unavailable (%s); falling back to individual queries",
+                    "Homepage %s query unavailable (%s); using fallback data",
+                    name,
                     type(exc).__name__,
                 )
+                return fallback
 
-        if bundled is not None:
-            (
-                announcements,
-                subjects,
-                latest_materials,
-                featured_materials,
-                counts,
-            ) = bundled
-        else:
-            announcements = timed_shared_query(
-                'announcements',
-                lambda: Announcement.get_all_active(limit=1, conn=conn),
-                [],
-            )
-            subjects = timed_shared_query(
-                'subjects',
-                lambda: Subject.get_homepage_list(limit=6, conn=conn),
-                [],
-            )
-            latest_materials = timed_shared_query(
-                'latest materials',
-                lambda: Material.get_latest(limit=6, conn=conn),
-                [],
-            )
-            featured_materials = timed_shared_query(
-                'featured materials',
-                lambda: Material.get_featured(limit=6, conn=conn),
-                [],
-            )
-            counts = timed_shared_query(
-                'counts', lambda: Material.get_homepage_counts(conn=conn), {}
-            )
-    finally:
-        if conn is not None:
-            return_started = time.perf_counter()
+        conn = timed_home_query('database connection', get_connection, None)
+        if isinstance(conn, PooledConnection):
             try:
-                conn.close()
-            finally:
-                homepage_timings['database connection return'] = (
-                    time.perf_counter() - return_started
-                ) * 1000
+                conn._conn.autocommit = True
+            except Exception:
+                pass
+
+        def timed_shared_query(name, callback, fallback):
+            if conn is None:
+                homepage_timings[name] = 0.0
+                return fallback
+            return timed_home_query(name, callback, fallback)
+
+        try:
+            bundled = None
+            if (
+                isinstance(conn, PooledConnection)
+                and Config.USE_POSTGRES
+                and _homepage_methods_unpatched()
+            ):
+                bundle_started = time.perf_counter()
+                try:
+                    bundled = _fetch_homepage_bundle(conn)
+                    homepage_timings['homepage_bundle'] = (
+                        time.perf_counter() - bundle_started
+                    ) * 1000
+                except Exception as exc:
+                    if not is_database_unavailable_error(exc):
+                        raise
+                    if is_database_connection_error(exc):
+                        database_connection_unavailable = True
+                        g.database_unavailable = True
+                    logger.warning(
+                        "Homepage batched query unavailable (%s); falling back to individual queries",
+                        type(exc).__name__,
+                    )
+
+            if bundled is not None:
+                (
+                    announcements,
+                    subjects,
+                    latest_materials,
+                    featured_materials,
+                    counts,
+                ) = bundled
+            else:
+                announcements = timed_shared_query(
+                    'announcements',
+                    lambda: Announcement.get_all_active(limit=1, conn=conn),
+                    [],
+                )
+                subjects = timed_shared_query(
+                    'subjects',
+                    lambda: Subject.get_homepage_list(limit=6, conn=conn),
+                    [],
+                )
+                latest_materials = timed_shared_query(
+                    'latest materials',
+                    lambda: Material.get_latest(limit=6, conn=conn),
+                    [],
+                )
+                featured_materials = timed_shared_query(
+                    'featured materials',
+                    lambda: Material.get_featured(limit=6, conn=conn),
+                    [],
+                )
+                counts = timed_shared_query(
+                    'counts', lambda: Material.get_homepage_counts(conn=conn), {}
+                )
+        finally:
+            if conn is not None:
+                return_started = time.perf_counter()
+                try:
+                    conn.close()
+                finally:
+                    homepage_timings['database connection return'] = (
+                        time.perf_counter() - return_started
+                    ) * 1000
+
+        if (
+            cacheable_homepage
+            and conn is not None
+            and not database_connection_unavailable
+            and not getattr(g, 'database_unavailable', False)
+        ):
+            cache_set(
+                'homepage:bundle:v1',
+                {
+                    'announcements': [dict(r) for r in announcements],
+                    'subjects': [dict(r) for r in subjects],
+                    'latest_materials': [dict(r) for r in latest_materials],
+                    'featured_materials': [dict(r) for r in featured_materials],
+                    'counts': dict(counts) if isinstance(counts, dict) else {},
+                },
+                ttl=Config.CACHE_DEFAULT_TTL,
+            )
 
     total_materials = 0
     total_notes = 0

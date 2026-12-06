@@ -1,3 +1,4 @@
+from utils.cache import cache_get, cache_invalidate, cache_set
 from utils.database import (
     close_cursor,
     get_connection,
@@ -103,6 +104,7 @@ class Announcement:
             conn.close()
         if is_active:
             Announcement._notify(announcement_id, title, description, link, audience)
+        cache_invalidate('announcements:', 'homepage:')
         return announcement_id
 
     @staticmethod
@@ -119,6 +121,11 @@ class Announcement:
 
     @staticmethod
     def get_all_active(limit=5, conn=None):
+        cache_key = f'announcements:active:limit={int(limit)}'
+        if conn is None:
+            cached = cache_get(cache_key)
+            if cached is not None:
+                return cached
         owns_connection = conn is None
         if owns_connection:
             conn = get_readonly_connection()
@@ -126,7 +133,10 @@ class Announcement:
         try:
             cursor = get_cursor(conn)
             cursor.execute("SELECT * FROM announcements WHERE is_active = 1 ORDER BY created_at DESC LIMIT ?", (limit,))
-            return cursor.fetchall()
+            rows = cursor.fetchall()
+            if owns_connection:
+                cache_set(cache_key, [dict(r) for r in rows], ttl=60)
+            return rows
         finally:
             close_cursor(cursor)
             if owns_connection:
@@ -211,6 +221,7 @@ class Announcement:
                 kwargs.get('link'),
                 kwargs.get('audience', 'active'),
             )
+        cache_invalidate('announcements:', 'homepage:')
         return True
 
     @staticmethod
@@ -224,3 +235,4 @@ class Announcement:
         finally:
             close_cursor(cursor)
             conn.close()
+        cache_invalidate('announcements:', 'homepage:')

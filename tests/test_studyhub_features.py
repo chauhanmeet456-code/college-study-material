@@ -1459,12 +1459,17 @@ def test_google_oauth_buttons_are_available_on_login_and_register(
     init_google_oauth(feature_app)
 
     client = feature_app.test_client()
-    for path in ('/login', '/register'):
-        html = client.get(path).get_data(as_text=True)
-        assert 'Continue with Google' in html
-        assert '<span>OR</span>' in html
-        assert 'href="/google"' in html
-        assert 'google-signin-logo' in html
+    login_html = client.get('/login').get_data(as_text=True)
+    assert 'Continue with Google' in login_html
+    assert '<span>OR</span>' in login_html
+    assert 'href="/google"' in login_html
+    assert 'google-signin-logo' in login_html
+
+    register_html = client.get('/register').get_data(as_text=True)
+    assert 'Continue with Google' in register_html
+    assert '<span>OR</span>' in register_html
+    assert 'href="/google/register"' in register_html
+    assert 'google-signin-logo' in register_html
     with feature_app.test_request_context():
         from utils.google_oauth import google_callback_uri
         assert google_callback_uri() == 'http://127.0.0.1:5000/google/callback'
@@ -1505,7 +1510,11 @@ def test_google_oauth_button_requires_https_for_non_loopback_origins(
         assert 'google-signin-logo' not in html
 
 
-def test_google_callback_requires_verified_email_and_registers_user(feature_app):
+def test_google_callback_requires_verified_email_and_registers_user(feature_app, monkeypatch):
+    from flask import redirect
+
+    monkeypatch.setitem(feature_app.config, 'PUBLIC_BASE_URL', 'https://studyhub.example')
+
     class FakeGoogle:
         profile = {
             'sub': 'google-sub-200',
@@ -1514,12 +1523,17 @@ def test_google_callback_requires_verified_email_and_registers_user(feature_app)
             'name': 'New Google User',
         }
 
+        def authorize_redirect(self, redirect_uri):
+            return redirect('https://accounts.google.com/auth?state=reg-state-200')
+
         def authorize_access_token(self):
             return {'userinfo': self.profile}
 
     feature_app.extensions['google_oauth_client'] = FakeGoogle()
     client = feature_app.test_client()
-    response = client.get('/google/callback')
+    start = client.get('/google/register')
+    assert start.status_code == 302
+    response = client.get('/google/callback?state=reg-state-200')
     assert response.status_code == 302
     with client.session_transaction() as current:
         created_user_id = current['user_id']
@@ -1541,7 +1555,11 @@ def test_google_callback_requires_verified_email_and_registers_user(feature_app)
     conn.close()
 
 
-def test_google_oauth_links_existing_accounts_only_with_verified_email(feature_app):
+def test_google_oauth_links_existing_accounts_only_with_verified_email(feature_app, monkeypatch):
+    from flask import redirect
+
+    monkeypatch.setitem(feature_app.config, 'PUBLIC_BASE_URL', 'https://studyhub.example')
+
     class FakeGoogle:
         profile = {
             'sub': 'google-sub-existing',
@@ -1550,12 +1568,16 @@ def test_google_oauth_links_existing_accounts_only_with_verified_email(feature_a
             'name': 'One',
         }
 
+        def authorize_redirect(self, redirect_uri):
+            return redirect('https://accounts.google.com/auth?state=login-state-1')
+
         def authorize_access_token(self):
             return {'userinfo': self.profile}
 
     feature_app.extensions['google_oauth_client'] = FakeGoogle()
     client = feature_app.test_client()
-    response = client.get('/google/callback')
+    client.get('/google')
+    response = client.get('/google/callback?state=login-state-1')
     assert response.status_code == 302
     assert OAuthAccount.get_user('google', 'google-sub-existing') is None
 
@@ -1566,10 +1588,13 @@ def test_google_oauth_links_existing_accounts_only_with_verified_email(feature_a
     close_cursor(cursor)
     conn.close()
     FakeGoogle.profile['email_verified'] = True
-    response = client.get('/google/callback')
+    client.get('/google')
+    response = client.get('/google/callback?state=login-state-1')
     assert response.status_code == 302
-    linked = OAuthAccount.get_user('google', 'google-sub-existing')
-    assert linked['id'] == 1
+    # Login-only flow logs in existing verified-email account WITHOUT creating/linking an OAuth row
+    assert OAuthAccount.get_user('google', 'google-sub-existing') is None
+    with client.session_transaction() as sess:
+        assert sess.get('user_id') == 1
 
 
 def test_google_oauth_uses_configured_https_callback_origin(feature_app):
@@ -1695,6 +1720,10 @@ def test_google_callback_diagnostic_logging_and_redaction(feature_app, caplog):
     caplog.clear()
 
     class UserinfoErrorGoogle:
+        def authorize_redirect(self, redirect_uri):
+            from flask import redirect
+            return redirect('https://accounts.google.com/auth?state=s1')
+
         def authorize_access_token(self):
             return {'access_token': 'tok-123'}
 
@@ -1702,6 +1731,7 @@ def test_google_callback_diagnostic_logging_and_redaction(feature_app, caplog):
             raise OAuthError(error='invalid_token', description='bad access_token=tok-123')
 
     feature_app.extensions['google_oauth_client'] = UserinfoErrorGoogle()
+    client.get('/google')
     with caplog.at_level(logging.WARNING, logger='studyhub.auth'):
         res2 = client.get('/google/callback?code=c1&state=s1')
     assert res2.status_code == 302

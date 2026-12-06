@@ -1,3 +1,4 @@
+from utils.cache import cache_invalidate
 from utils.database import get_connection, get_readonly_connection, get_cursor, close_cursor
 from werkzeug.security import generate_password_hash, check_password_hash
 from datetime import datetime
@@ -15,10 +16,12 @@ class User:
                 (name, email, password_hash)
             )
             conn.commit()
-            return cursor.lastrowid
+            user_id = cursor.lastrowid
         finally:
             close_cursor(cursor)
             conn.close()
+        cache_invalidate('materials:homepage_counts', 'homepage:')
+        return user_id
 
     @staticmethod
     def get_by_email(email):
@@ -58,6 +61,7 @@ class User:
         finally:
             close_cursor(cursor)
             conn.close()
+        cache_invalidate('materials:homepage_counts', 'homepage:')
 
     @staticmethod
     def update(user_id, **kwargs):
@@ -144,12 +148,14 @@ class User:
             if own_conn:
                 conn.commit()
             rc = cursor.rowcount
-            return rc > 0 if rc >= 0 else True
+            result = rc > 0 if rc >= 0 else True
         finally:
             close_cursor(cursor)
             if own_conn:
                 conn.close()
-    
+        cache_invalidate('materials:homepage_counts', 'homepage:')
+        return result
+
     @staticmethod
     def permanent_delete(user_id, conn=None):
         own_conn = conn is None
@@ -162,11 +168,13 @@ class User:
             if own_conn:
                 conn.commit()
             rc = cursor.rowcount
-            return rc > 0 if rc != -1 else True
+            result = rc > 0 if rc != -1 else True
         finally:
             close_cursor(cursor)
             if own_conn:
                 conn.close()
+        cache_invalidate('materials:homepage_counts', 'homepage:')
+        return result
     
     @staticmethod
     def get_deleted_users(search='', page=1, per_page=10):

@@ -1042,13 +1042,13 @@ def test_separated_oauth_end_to_end_gmail_google_and_password_otp(
     }
     monkeypatch.setitem(gmail_app.extensions, 'google_oauth_client', fake_oauth_client)
 
-    r_google = client.get('/google')
+    r_google = client.get('/google/register')
     assert r_google.status_code == 302
     assert 'client_id=login-client-id-123' in r_google.headers['Location']
     assert 'oauth-client-id-123' not in r_google.headers['Location']
     fake_oauth_client.authorize_redirect.assert_called_once_with('https://studyhub.example/google/callback')
 
-    # 2. Google OAuth callback signs the user in
+    # 2. Google OAuth callback registers & signs the new user in
     r_cb = client.get('/google/callback')
     assert r_cb.status_code == 302
     with client.session_transaction() as sess:

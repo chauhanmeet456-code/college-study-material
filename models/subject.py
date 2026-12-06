@@ -1,3 +1,4 @@
+from utils.cache import cache_get, cache_invalidate, cache_set
 from utils.database import get_connection, get_readonly_connection, get_cursor, close_cursor
 from datetime import datetime
 
@@ -13,13 +14,19 @@ class Subject:
                 (name, code, description, icon)
             )
             conn.commit()
-            return cursor.lastrowid
+            subject_id = cursor.lastrowid
         finally:
             close_cursor(cursor)
             conn.close()
+        cache_invalidate('subjects:', 'materials:', 'homepage:')
+        return subject_id
 
     @staticmethod
     def get_by_id(subject_id, conn=None):
+        cache_key = f'subjects:id={int(subject_id)}'
+        cached = cache_get(cache_key)
+        if cached is not None:
+            return cached
         owns_connection = conn is None
         if owns_connection:
             conn = get_readonly_connection()
@@ -27,7 +34,10 @@ class Subject:
         try:
             cursor = get_cursor(conn)
             cursor.execute("SELECT * FROM subjects WHERE id = ?", (subject_id,))
-            return cursor.fetchone()
+            row = cursor.fetchone()
+            if row is not None:
+                cache_set(cache_key, dict(row), ttl=120)
+            return row
         finally:
             close_cursor(cursor)
             if owns_connection:
@@ -47,6 +57,11 @@ class Subject:
 
     @staticmethod
     def get_all(active_only=True, conn=None):
+        cache_key = f'subjects:all:active={int(bool(active_only))}'
+        if conn is None:
+            cached = cache_get(cache_key)
+            if cached is not None:
+                return cached
         owns_connection = conn is None
         if owns_connection:
             conn = get_readonly_connection()
@@ -57,7 +72,10 @@ class Subject:
                 cursor.execute("SELECT * FROM subjects WHERE is_active = 1 ORDER BY name ASC")
             else:
                 cursor.execute("SELECT * FROM subjects ORDER BY name ASC")
-            return cursor.fetchall()
+            rows = cursor.fetchall()
+            if owns_connection:
+                cache_set(cache_key, [dict(r) for r in rows], ttl=120)
+            return rows
         finally:
             close_cursor(cursor)
             if owns_connection:
@@ -65,6 +83,11 @@ class Subject:
 
     @staticmethod
     def get_homepage_list(limit=6, conn=None):
+        cache_key = f'subjects:homepage:limit={int(limit)}'
+        if conn is None:
+            cached = cache_get(cache_key)
+            if cached is not None:
+                return cached
         owns_connection = conn is None
         if owns_connection:
             conn = get_readonly_connection()
@@ -79,7 +102,10 @@ class Subject:
                 "ORDER BY name ASC LIMIT ?",
                 (limit,),
             )
-            return cursor.fetchall()
+            rows = cursor.fetchall()
+            if owns_connection:
+                cache_set(cache_key, [dict(r) for r in rows], ttl=60)
+            return rows
         finally:
             close_cursor(cursor)
             if owns_connection:
@@ -87,6 +113,10 @@ class Subject:
 
     @staticmethod
     def get_all_with_material_counts():
+        cache_key = 'subjects:with_counts'
+        cached = cache_get(cache_key)
+        if cached is not None:
+            return cached
         conn = get_readonly_connection()
         cursor = None
         try:
@@ -100,7 +130,9 @@ class Subject:
                 GROUP BY s.id
                 ORDER BY s.name ASC
             """)
-            return cursor.fetchall()
+            rows = cursor.fetchall()
+            cache_set(cache_key, [dict(r) for r in rows], ttl=60)
+            return rows
         finally:
             close_cursor(cursor)
             conn.close()
@@ -152,6 +184,7 @@ class Subject:
         finally:
             close_cursor(cursor)
             conn.close()
+        cache_invalidate('subjects:', 'materials:', 'homepage:')
 
     @staticmethod
     def delete(subject_id):
@@ -164,6 +197,7 @@ class Subject:
         finally:
             close_cursor(cursor)
             conn.close()
+        cache_invalidate('subjects:', 'materials:', 'homepage:')
 
     @staticmethod
     def get_material_count(subject_id):
@@ -180,6 +214,10 @@ class Subject:
 class Category:
     @staticmethod
     def get_all(active_only=True, conn=None):
+        cache_key = 'categories:all'
+        cached = cache_get(cache_key)
+        if cached is not None:
+            return cached
         owns_connection = conn is None
         if owns_connection:
             conn = get_readonly_connection()
@@ -187,7 +225,9 @@ class Category:
         try:
             cursor = get_cursor(conn)
             cursor.execute("SELECT * FROM categories ORDER BY name ASC")
-            return cursor.fetchall()
+            rows = cursor.fetchall()
+            cache_set(cache_key, [dict(r) for r in rows], ttl=300)
+            return rows
         finally:
             close_cursor(cursor)
             if owns_connection:
@@ -225,10 +265,12 @@ class Category:
             cursor = get_cursor(conn)
             cursor.execute("INSERT INTO categories (name, description) VALUES (?, ?)", (name, description))
             conn.commit()
-            return cursor.lastrowid
+            category_id = cursor.lastrowid
         finally:
             close_cursor(cursor)
             conn.close()
+        cache_invalidate('categories:', 'materials:', 'homepage:')
+        return category_id
 
     @staticmethod
     def update(category_id, **kwargs):
@@ -251,6 +293,7 @@ class Category:
         finally:
             close_cursor(cursor)
             conn.close()
+        cache_invalidate('categories:', 'materials:', 'homepage:')
 
     @staticmethod
     def delete(category_id):
@@ -263,3 +306,4 @@ class Category:
         finally:
             close_cursor(cursor)
             conn.close()
+        cache_invalidate('categories:', 'materials:', 'homepage:')

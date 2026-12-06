@@ -13,8 +13,13 @@ from flask import (
 
 import logging
 import re
+import sqlite3
 import time
 from collections.abc import Mapping
+from urllib.parse import parse_qs, urlsplit
+
+import psycopg
+import pymysql
 
 from config import Config
 from models.session import (
@@ -104,6 +109,11 @@ def _clear_login_state():
     session.pop('login_password', None)
 
 
+GOOGLE_OAUTH_FLOW_KEY = 'google_oauth_flow'
+GOOGLE_OAUTH_STATE_FLOWS_KEY = 'google_oauth_state_flows'
+VALID_GOOGLE_OAUTH_FLOWS = {'login', 'register'}
+
+
 def _prune_oauth_states(max_kept=2):
     """Drop expired or excess Authlib OAuth state keys to prevent cookie bloat."""
     now = time.time()
@@ -121,6 +131,105 @@ def _prune_oauth_states(max_kept=2):
         pending.sort()
         for _, old_key in pending[:len(pending) - max_kept]:
             session.pop(old_key, None)
+
+    state_flows = session.get(GOOGLE_OAUTH_STATE_FLOWS_KEY)
+    if isinstance(state_flows, dict):
+        cleaned = {}
+        valid_items = []
+        for state_key, info in state_flows.items():
+            if not isinstance(info, Mapping):
+                continue
+            exp = info.get('exp')
+            flow = info.get('flow')
+            if (
+                isinstance(exp, (int, float))
+                and exp >= now
+                and flow in VALID_GOOGLE_OAUTH_FLOWS
+            ):
+                valid_items.append((exp, state_key, {'flow': flow, 'exp': exp}))
+        valid_items.sort()
+        for _, state_key, info in valid_items[-max_kept:]:
+            cleaned[state_key] = info
+        if cleaned:
+            session[GOOGLE_OAUTH_STATE_FLOWS_KEY] = cleaned
+        else:
+            session.pop(GOOGLE_OAUTH_STATE_FLOWS_KEY, None)
+    elif GOOGLE_OAUTH_STATE_FLOWS_KEY in session:
+        session.pop(GOOGLE_OAUTH_STATE_FLOWS_KEY, None)
+
+
+def _start_google_oauth_flow(flow):
+    """Initiate Google OAuth while binding the allowed flow server-side in session."""
+    if flow not in VALID_GOOGLE_OAUTH_FLOWS:
+        flash('Google sign-in could not be completed. Please try again.', 'danger')
+        return redirect(url_for('auth.login'))
+
+    google = current_app.extensions.get('google_oauth_client')
+    if not google:
+        flash('Google sign-in is not configured. Please use email and password.', 'warning')
+        return redirect(url_for('auth.login'))
+
+    callback_uri = google_callback_uri()
+    if not callback_uri:
+        flash('Google sign-in requires a valid HTTPS public URL.', 'warning')
+        return redirect(url_for('auth.login'))
+
+    _prune_oauth_states()
+    session[GOOGLE_OAUTH_FLOW_KEY] = flow
+    response = google.authorize_redirect(callback_uri)
+
+    location = response.headers.get('Location') if response is not None else None
+    if location:
+        try:
+            state_values = parse_qs(urlsplit(location).query).get('state') or []
+            state_token = str(state_values[0]).strip() if state_values else ''
+        except ValueError:
+            state_token = ''
+        if state_token:
+            state_flows = session.get(GOOGLE_OAUTH_STATE_FLOWS_KEY)
+            if not isinstance(state_flows, dict):
+                state_flows = {}
+            state_flows[state_token] = {
+                'flow': flow,
+                'exp': time.time() + 3600,
+            }
+            session[GOOGLE_OAUTH_STATE_FLOWS_KEY] = state_flows
+    return response
+
+
+def _consume_google_oauth_flow(callback_state):
+    """Validate and consume the server-side intended OAuth flow from session state."""
+    session_flow = session.pop(GOOGLE_OAUTH_FLOW_KEY, None)
+    state_flows = session.pop(GOOGLE_OAUTH_STATE_FLOWS_KEY, None)
+    now = time.time()
+
+    state_flow = None
+    has_recorded_states = False
+    if isinstance(state_flows, dict) and state_flows:
+        has_recorded_states = True
+        entry = state_flows.get(callback_state) if callback_state else None
+        if isinstance(entry, Mapping):
+            exp = entry.get('exp')
+            candidate = entry.get('flow')
+            if (
+                isinstance(exp, (int, float))
+                and exp >= now
+                and candidate in VALID_GOOGLE_OAUTH_FLOWS
+            ):
+                state_flow = candidate
+
+    if state_flow in VALID_GOOGLE_OAUTH_FLOWS:
+        if session_flow in VALID_GOOGLE_OAUTH_FLOWS and session_flow != state_flow:
+            return None
+        return state_flow
+
+    if has_recorded_states:
+        return None
+
+    if session_flow in VALID_GOOGLE_OAUTH_FLOWS:
+        return session_flow
+
+    return None
 
 
 def _safe_oauth_error_code(exc):
@@ -140,18 +249,17 @@ def _safe_http_status(exc):
 
 @auth_bp.route('/google')
 def google_login():
-    google = current_app.extensions.get('google_oauth_client')
-    if not google:
-        flash('Google sign-in is not configured. Please use email and password.', 'warning')
-        return redirect(url_for('auth.login'))
+    return _start_google_oauth_flow('login')
 
-    callback_uri = google_callback_uri()
-    if not callback_uri:
-        flash('Google sign-in requires a valid HTTPS public URL.', 'warning')
-        return redirect(url_for('auth.login'))
 
-    _prune_oauth_states()
-    return google.authorize_redirect(callback_uri)
+@auth_bp.route('/google/login')
+def google_login_alias():
+    return _start_google_oauth_flow('login')
+
+
+@auth_bp.route('/google/register')
+def google_register():
+    return _start_google_oauth_flow('register')
 
 
 @auth_bp.route('/google/callback')
@@ -164,10 +272,13 @@ def google_callback():
     oauth_error_param = re.sub(
         r'[^A-Za-z0-9_.-]', '', str(request.args.get('error') or ''),
     )[:64] or 'none'
+    callback_state = str(request.args.get('state') or '').strip()
 
     try:
         token = google.authorize_access_token()
     except Exception as exc:
+        session.pop(GOOGLE_OAUTH_FLOW_KEY, None)
+        session.pop(GOOGLE_OAUTH_STATE_FLOWS_KEY, None)
         logger.warning(
             'Google OAuth callback failed stage=authorize_access_token '
             'exc=%s oauth_error=%s query_error=%s http_status=%s has_state=%s has_code=%s',
@@ -175,14 +286,20 @@ def google_callback():
             _safe_oauth_error_code(exc),
             oauth_error_param,
             _safe_http_status(exc),
-            bool(request.args.get('state')),
+            bool(callback_state),
             bool(request.args.get('code')),
         )
         flash('Google sign-in could not be completed. Please try again.', 'danger')
         return redirect(url_for('auth.login'))
 
+    oauth_flow = _consume_google_oauth_flow(callback_state)
+    if oauth_flow not in VALID_GOOGLE_OAUTH_FLOWS:
+        logger.warning('Google OAuth callback rejected stage=flow_validation reason=missing_or_mismatched_flow')
+        flash('Google sign-in could not be completed. Please try again.', 'danger')
+        return redirect(url_for('auth.login'))
+
     if not isinstance(token, Mapping):
-        logger.warning('Google OAuth callback failed stage=token_shape exc=InvalidToken')
+        logger.warning('Google OAuth callback failed stage=token_shape flow=%s exc=InvalidToken', oauth_flow)
         flash('Google sign-in could not be completed. Please try again.', 'danger')
         return redirect(url_for('auth.login'))
 
@@ -192,7 +309,8 @@ def google_callback():
             profile = google.userinfo()
         except Exception as exc:
             logger.warning(
-                'Google OAuth callback failed stage=userinfo exc=%s oauth_error=%s http_status=%s',
+                'Google OAuth callback failed stage=userinfo flow=%s exc=%s oauth_error=%s http_status=%s',
+                oauth_flow,
                 type(exc).__name__,
                 _safe_oauth_error_code(exc),
                 _safe_http_status(exc),
@@ -201,7 +319,7 @@ def google_callback():
             return redirect(url_for('auth.login'))
 
     if not isinstance(profile, Mapping):
-        logger.warning('Google OAuth callback failed stage=profile_type exc=InvalidProfile')
+        logger.warning('Google OAuth callback failed stage=profile_type flow=%s exc=InvalidProfile', oauth_flow)
         flash('Google did not return a valid account profile.', 'danger')
         return redirect(url_for('auth.login'))
 
@@ -215,8 +333,9 @@ def google_callback():
         or len(provider_subject) > 255
     ):
         logger.warning(
-            'Google OAuth profile rejected stage=profile_validation '
+            'Google OAuth profile rejected stage=profile_validation flow=%s '
             'email_verified=%s has_sub=%s valid_email_len=%s',
+            oauth_flow,
             profile.get('email_verified') is True,
             bool(provider_subject) and len(provider_subject) <= 255,
             0 < len(email) <= 254,
@@ -226,30 +345,61 @@ def google_callback():
 
     db_stage = 'oauth_get_user'
     try:
-        user = OAuthAccount.get_user(OAuthAccount.PROVIDER_GOOGLE, provider_subject)
-        if not user:
-            db_stage = 'oauth_get_user_by_email'
-            user = OAuthAccount.get_user_by_email(email)
-            if user:
-                if user.get('deleted_by_user') or not user.get('is_active', 1):
+        if oauth_flow == 'login':
+            user = OAuthAccount.get_user(OAuthAccount.PROVIDER_GOOGLE, provider_subject)
+            if not user:
+                db_stage = 'oauth_get_user_by_email'
+                existing_user = OAuthAccount.get_user_by_email(email)
+                if not existing_user:
+                    flash('Account not found. Please register first.', 'warning')
+                    return redirect(url_for('auth.login'))
+                if existing_user.get('deleted_by_user') or not existing_user.get('is_active', 1):
                     flash('This account is unavailable. Please contact StudyHub support.', 'warning')
                     return redirect(url_for('auth.login'))
-                db_stage = 'oauth_link_user'
-                OAuthAccount.link_user(
-                    user['id'], OAuthAccount.PROVIDER_GOOGLE, provider_subject,
-                )
-            else:
-                display_name = re.sub(
-                    r'[\x00-\x1f\x7f]', '', str(profile.get('name') or ''),
-                ).strip()[:100] or email.split('@', 1)[0][:100]
-                db_stage = 'oauth_create_user'
+                db_stage = 'oauth_check_provider_link'
+                if OAuthAccount.has_provider_link(existing_user['id'], OAuthAccount.PROVIDER_GOOGLE):
+                    flash('This account is unavailable. Please contact StudyHub support.', 'warning')
+                    return redirect(url_for('auth.login'))
+                user = existing_user
+
+            if not user or user.get('deleted_by_user') or not user.get('is_active', 1):
+                flash('This account is unavailable. Please contact StudyHub support.', 'warning')
+                return redirect(url_for('auth.login'))
+            success_message = 'Login successful!'
+        else:
+            existing_oauth_user = OAuthAccount.get_user(OAuthAccount.PROVIDER_GOOGLE, provider_subject)
+            db_stage = 'oauth_get_user_by_email'
+            existing_email_user = OAuthAccount.get_user_by_email(email)
+            existing = existing_oauth_user or existing_email_user
+            if existing:
+                if existing.get('deleted_by_user') or not existing.get('is_active', 1):
+                    flash('This account is unavailable. Please contact StudyHub support.', 'warning')
+                    return redirect(url_for('auth.login'))
+                flash('Account already exists. Please login instead.', 'warning')
+                return redirect(url_for('auth.login'))
+
+            display_name = re.sub(
+                r'[\x00-\x1f\x7f]', '', str(profile.get('name') or ''),
+            ).strip()[:100] or email.split('@', 1)[0][:100]
+            db_stage = 'oauth_create_user'
+            try:
                 user = OAuthAccount.create_google_user(
                     display_name, email, provider_subject,
                 )
+            except (sqlite3.IntegrityError, psycopg.IntegrityError, pymysql.err.IntegrityError) as dup_exc:
+                logger.warning(
+                    'Google registration duplicate prevented stage=oauth_create_user exc=%s sqlstate=%s',
+                    type(dup_exc).__name__,
+                    getattr(dup_exc, 'sqlstate', None) or 'none',
+                )
+                flash('Account already exists. Please login instead.', 'warning')
+                return redirect(url_for('auth.login'))
+            success_message = 'Account created successfully! Welcome to StudyHub.'
     except Exception as exc:
         sqlstate = getattr(exc, 'sqlstate', None) or 'none'
         logger.warning(
-            'Google account lookup/link failed stage=%s exc=%s sqlstate=%s',
+            'Google account %s failed stage=%s exc=%s sqlstate=%s',
+            oauth_flow,
             db_stage,
             type(exc).__name__,
             sqlstate,
@@ -273,7 +423,7 @@ def google_callback():
             conflict_sessions=conflicts,
         )
 
-    return _complete_login(user, login_method='google')
+    return _complete_login(user, login_method='google', success_message=success_message)
 
 
 def _clear_pending_otp(email, purpose):
@@ -699,7 +849,7 @@ def _handle_replace_choice():
     )
 
 
-def _complete_login(user, login_method='password_otp'):
+def _complete_login(user, login_method='password_otp', success_message='Login successful!'):
     """Create the authenticated server side session for this device.
 
     The old session is revoked inside the same transaction that creates the
@@ -783,7 +933,7 @@ def _complete_login(user, login_method='password_otp'):
         pass
 
     _log_auth('login_success', user_id=user['id'], redirect_to='main.index')
-    flash('Login successful!', 'success')
+    flash(success_message, 'success')
     return redirect(url_for('main.index'))
 
 
