@@ -1,6 +1,6 @@
 """One-time helper to obtain an offline Gmail API refresh token.
 
-Reads GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET from the environment (or .env),
+Reads GMAIL_CLIENT_ID and GMAIL_CLIENT_SECRET from the environment (or .env),
 requests only the minimum scope ``https://www.googleapis.com/auth/gmail.send``,
 and prints the resulting ``GMAIL_REFRESH_TOKEN`` for local/Render configuration.
 
@@ -19,12 +19,12 @@ from utils.gmail_service import GMAIL_SEND_SCOPE
 
 
 def main():
-    client_id = (Config.GOOGLE_CLIENT_ID or '').strip()
-    client_secret = (Config.GOOGLE_CLIENT_SECRET or '').strip()
+    client_id = (Config.GMAIL_CLIENT_ID or '').strip()
+    client_secret = (Config.GMAIL_CLIENT_SECRET or '').strip()
 
     if not client_id or not client_secret or 'ENTER_YOUR_' in client_id:
         print(
-            'Error: Configure valid GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET '
+            'Error: Configure valid GMAIL_CLIENT_ID and GMAIL_CLIENT_SECRET '
             'in your environment or .env file first.'
         )
         sys.exit(1)

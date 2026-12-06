@@ -385,7 +385,9 @@ https://your-production-domain.tld/google/callback
 ```
 
 Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the deployment environment
-(never commit them), and set `PUBLIC_BASE_URL` to the same HTTPS origin. For
+(never commit them — keep them separate from `GMAIL_CLIENT_ID` and
+`GMAIL_CLIENT_SECRET`, which are dedicated to Gmail API email sending), and set
+`PUBLIC_BASE_URL` to the same HTTPS origin. For
 local development, configure the exact local callback URI displayed/used by
 your local deployment. StudyHub uses OpenID Connect `openid email profile`,
 requires Google's verified email claim, and lets Authlib validate OAuth state.
@@ -552,10 +554,16 @@ queue before scaling. Set `SESSION_COOKIE_SECURE=true` behind HTTPS.
 USE_SQLITE=false
 DATABASE_URL=postgresql://user:password@host:5432/dbname?sslmode=require
 SECRET_KEY=your_very_long_random_secret_key
-MAIL_SERVER=smtp.gmail.com
-MAIL_PORT=587
-MAIL_USERNAME=your_email@gmail.com
-MAIL_PASSWORD=your_app_password
+
+# Gmail API OAuth Credentials (for OTP & notifications)
+GMAIL_CLIENT_ID=your_gmail_oauth_client_id
+GMAIL_CLIENT_SECRET=your_gmail_oauth_client_secret
+GMAIL_REFRESH_TOKEN=your_gmail_offline_refresh_token
+GMAIL_SENDER_EMAIL=your_email@gmail.com
+
+# Continue with Google OAuth Credentials (for user Sign-In)
+GOOGLE_CLIENT_ID=your_google_login_client_id
+GOOGLE_CLIENT_SECRET=your_google_login_client_secret
 ```
 
 ### Backblaze B2 material storage

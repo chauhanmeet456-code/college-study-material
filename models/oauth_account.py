@@ -4,7 +4,7 @@ from datetime import datetime
 
 from werkzeug.security import generate_password_hash
 
-from utils.database import get_connection, get_cursor, close_cursor, immediate_transaction
+from utils.database import get_readonly_connection, get_cursor, close_cursor, immediate_transaction
 
 
 class OAuthAccount:
@@ -16,7 +16,7 @@ class OAuthAccount:
 
     @staticmethod
     def get_user(provider, provider_subject):
-        conn = get_connection()
+        conn = get_readonly_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)
@@ -34,7 +34,7 @@ class OAuthAccount:
 
     @staticmethod
     def get_user_by_email(email):
-        conn = get_connection()
+        conn = get_readonly_connection()
         cursor = None
         try:
             cursor = get_cursor(conn)
@@ -75,6 +75,8 @@ class OAuthAccount:
                     (name, email, password_hash),
                 )
                 user_id = cursor.lastrowid
+                if not user_id:
+                    raise RuntimeError('Failed to capture inserted user id for OAuth user')
                 cursor.execute(
                     """INSERT INTO user_oauth_accounts
                        (provider, provider_subject_hash, user_id, linked_at)

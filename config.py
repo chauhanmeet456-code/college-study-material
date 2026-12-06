@@ -310,14 +310,17 @@ class Config:
     GUEST_VIEW_LIMIT = int(os.getenv('GUEST_VIEW_LIMIT', 4))
     GUEST_DOWNLOAD_LIMIT = int(os.getenv('GUEST_DOWNLOAD_LIMIT', 4))
     # Gmail API (HTTPS port 443) configuration for transactional emails & OTPs.
-    # Uses separate OAuth 2.0 offline credentials from user Google Sign-In.
+    # Uses separate OAuth 2.0 offline credentials from Continue with Google Sign-In.
+    GMAIL_CLIENT_ID = os.getenv('GMAIL_CLIENT_ID', '').strip()
+    GMAIL_CLIENT_SECRET = os.getenv('GMAIL_CLIENT_SECRET', '').strip()
     GMAIL_REFRESH_TOKEN = os.getenv('GMAIL_REFRESH_TOKEN', '').strip()
     GMAIL_SENDER_EMAIL = os.getenv('GMAIL_SENDER_EMAIL', '').strip()
     GMAIL_API_TIMEOUT = _positive_int(os.getenv('GMAIL_API_TIMEOUT', '15'), 15)
     APP_NAME = os.getenv('APP_NAME', 'StudyHub')
     PUBLIC_BASE_URL = os.getenv('PUBLIC_BASE_URL', '').strip().rstrip('/')
-    GOOGLE_CLIENT_ID = os.getenv('GOOGLE_CLIENT_ID', '')
-    GOOGLE_CLIENT_SECRET = os.getenv('GOOGLE_CLIENT_SECRET', '')
+    # Continue with Google Sign-In OAuth 2.0 credentials (separate from Gmail API).
+    GOOGLE_CLIENT_ID = os.getenv('GOOGLE_CLIENT_ID', '').strip()
+    GOOGLE_CLIENT_SECRET = os.getenv('GOOGLE_CLIENT_SECRET', '').strip()
     DEBUG = (not IS_RENDER) and _is_truthy(os.getenv('FLASK_DEBUG'))
     SESSION_COOKIE_SECURE = IS_RENDER or _is_truthy(
         os.getenv('SESSION_COOKIE_SECURE')

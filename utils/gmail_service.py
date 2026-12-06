@@ -246,8 +246,8 @@ class GmailEmailService:
 
     @staticmethod
     def _config_values():
-        client_id = str(getattr(Config, 'GOOGLE_CLIENT_ID', '') or '').strip()
-        client_secret = str(getattr(Config, 'GOOGLE_CLIENT_SECRET', '') or '').strip()
+        client_id = str(getattr(Config, 'GMAIL_CLIENT_ID', '') or '').strip()
+        client_secret = str(getattr(Config, 'GMAIL_CLIENT_SECRET', '') or '').strip()
         refresh_token = str(getattr(Config, 'GMAIL_REFRESH_TOKEN', '') or '').strip()
         sender_email = str(getattr(Config, 'GMAIL_SENDER_EMAIL', '') or '').strip()
         return client_id, client_secret, refresh_token, sender_email

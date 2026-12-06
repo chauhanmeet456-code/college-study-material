@@ -1636,6 +1636,80 @@ def test_authlib_rejects_mismatched_google_oauth_state(feature_app):
     assert OAuthAccount.get_user_by_email('state-test@example.test') is None
 
 
+def test_google_login_prunes_stale_oauth_states_preventing_cookie_bloat(feature_app):
+    from authlib.integrations.flask_client import OAuth
+    from urllib.parse import parse_qs, urlparse
+
+    feature_app.config['PUBLIC_BASE_URL'] = 'https://studyhub.example'
+    oauth = OAuth()
+    oauth.init_app(feature_app)
+    oauth.register(
+        name='google',
+        client_id='state-test-client',
+        client_secret='state-test-secret',
+        authorize_url='https://accounts.google.com/o/oauth2/v2/auth',
+        access_token_url='https://oauth2.googleapis.com/token',
+        client_kwargs={'scope': 'openid email profile'},
+    )
+    feature_app.extensions['google_oauth_client'] = oauth.create_client('google')
+
+    client = feature_app.test_client()
+    with client.session_transaction() as sess:
+        sess['_state_google_expired_one'] = {'data': {'nonce': 'n0'}, 'exp': 1.0}
+
+    latest_state = None
+    for _ in range(8):
+        res = client.get('/google')
+        assert res.status_code == 302
+        latest_state = parse_qs(urlparse(res.headers['Location']).query)['state'][0]
+
+    with client.session_transaction() as sess:
+        assert '_state_google_expired_one' not in sess
+        oauth_keys = [k for k in sess.keys() if k.startswith('_state_google_')]
+        assert len(oauth_keys) <= 3
+        assert f'_state_google_{latest_state}' in oauth_keys
+
+
+def test_google_callback_diagnostic_logging_and_redaction(feature_app, caplog):
+    import logging
+    from authlib.integrations.base_client.errors import OAuthError
+
+    class TokenErrorGoogle:
+        def authorize_access_token(self):
+            raise OAuthError(
+                error='invalid_client',
+                description='Sensitive client_secret=secret-abc code=authcode-999',
+            )
+
+    feature_app.extensions['google_oauth_client'] = TokenErrorGoogle()
+    client = feature_app.test_client()
+    with caplog.at_level(logging.WARNING, logger='studyhub.auth'):
+        res = client.get('/google/callback?code=authcode-999&state=state-xyz-777')
+    assert res.status_code == 302
+    assert 'stage=authorize_access_token' in caplog.text
+    assert 'oauth_error=invalid_client' in caplog.text
+    assert 'secret-abc' not in caplog.text
+    assert 'authcode-999' not in caplog.text
+    assert 'state-xyz-777' not in caplog.text
+
+    caplog.clear()
+
+    class UserinfoErrorGoogle:
+        def authorize_access_token(self):
+            return {'access_token': 'tok-123'}
+
+        def userinfo(self):
+            raise OAuthError(error='invalid_token', description='bad access_token=tok-123')
+
+    feature_app.extensions['google_oauth_client'] = UserinfoErrorGoogle()
+    with caplog.at_level(logging.WARNING, logger='studyhub.auth'):
+        res2 = client.get('/google/callback?code=c1&state=s1')
+    assert res2.status_code == 302
+    assert 'stage=userinfo' in caplog.text
+    assert 'oauth_error=invalid_token' in caplog.text
+    assert 'tok-123' not in caplog.text
+
+
 def test_profile_uses_count_only_favorite_query(feature_app, monkeypatch):
     from models.material import Favorite
     import routes.user as user_routes

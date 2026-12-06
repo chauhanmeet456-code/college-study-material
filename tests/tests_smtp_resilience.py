@@ -155,8 +155,8 @@ def _reset_gmail_and_delay(monkeypatch):
     """Reset FakeGmailTransport, configure test Gmail creds, and zero retry delay."""
     FakeGmailTransport.reset()
     GmailEmailService.clear_cached_credentials()
-    monkeypatch.setattr(Config, 'GOOGLE_CLIENT_ID', 'test-gmail-client-id')
-    monkeypatch.setattr(Config, 'GOOGLE_CLIENT_SECRET', 'test-gmail-client-secret')
+    monkeypatch.setattr(Config, 'GMAIL_CLIENT_ID', 'test-gmail-client-id')
+    monkeypatch.setattr(Config, 'GMAIL_CLIENT_SECRET', 'test-gmail-client-secret')
     monkeypatch.setattr(Config, 'GMAIL_REFRESH_TOKEN', 'test-gmail-refresh-token')
     monkeypatch.setattr(Config, 'GMAIL_SENDER_EMAIL', 'sender@example.com')
     with patch.object(OTPManager, 'RETRY_DELAY_SECONDS', 0):
@@ -298,8 +298,8 @@ def test_all_retries_exhausted_returns_failure(mock_gmail):
 
 def test_gmail_logs_do_not_include_credentials_otp_or_message_body(mock_gmail, caplog, monkeypatch):
     """Gmail API diagnostics must never expose client secrets, tokens, OTPs, or full emails."""
-    monkeypatch.setattr(Config, 'GOOGLE_CLIENT_ID', 'secret-client-id-xyz')
-    monkeypatch.setattr(Config, 'GOOGLE_CLIENT_SECRET', 'secret-client-secret-xyz')
+    monkeypatch.setattr(Config, 'GMAIL_CLIENT_ID', 'secret-client-id-xyz')
+    monkeypatch.setattr(Config, 'GMAIL_CLIENT_SECRET', 'secret-client-secret-xyz')
     monkeypatch.setattr(Config, 'GMAIL_REFRESH_TOKEN', 'secret-refresh-token-xyz')
     with app.app_context(), caplog.at_level(logging.WARNING, logger='studyhub.gmail'):
         FakeGmailTransport.scenario = (True, False, False, False, False)

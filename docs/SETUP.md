@@ -48,11 +48,17 @@ pip install -r requirements.txt
 ### Email (Gmail API over HTTPS) Configuration
 | Variable | Purpose | Default |
 |---|---|---|
-| `GOOGLE_CLIENT_ID` | Google Cloud OAuth 2.0 Client ID | (empty) |
-| `GOOGLE_CLIENT_SECRET` | Google Cloud OAuth 2.0 Client Secret | (empty) |
+| `GMAIL_CLIENT_ID` | Dedicated OAuth 2.0 Client ID for Gmail email sending | (empty) |
+| `GMAIL_CLIENT_SECRET` | Dedicated OAuth 2.0 Client Secret for Gmail email sending | (empty) |
 | `GMAIL_REFRESH_TOKEN` | Offline OAuth 2.0 refresh token (`gmail.send` scope) | (empty) |
 | `GMAIL_SENDER_EMAIL` | Gmail sender address (`userId="me"`) | (empty) |
 | `GMAIL_API_TIMEOUT` | HTTPS request timeout (seconds) | `15` |
+
+### Continue with Google Sign-In Configuration
+| Variable | Purpose | Default |
+|---|---|---|
+| `GOOGLE_CLIENT_ID` | Google Cloud OAuth 2.0 Web Client ID for user Sign-In | (empty) |
+| `GOOGLE_CLIENT_SECRET` | Google Cloud OAuth 2.0 Web Client Secret for user Sign-In | (empty) |
 
 **Detailed email setup**: See [EMAIL_SETUP.md](EMAIL_SETUP.md)
 

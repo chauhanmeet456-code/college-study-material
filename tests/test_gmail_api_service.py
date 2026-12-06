@@ -208,10 +208,12 @@ def gmail_app(tmp_path, monkeypatch):
         'IS_RENDER': Config.IS_RENDER,
         'FORCE_HTTPS': Config.FORCE_HTTPS,
         'SESSION_COOKIE_SECURE': Config.SESSION_COOKIE_SECURE,
-        'GOOGLE_CLIENT_ID': Config.GOOGLE_CLIENT_ID,
-        'GOOGLE_CLIENT_SECRET': Config.GOOGLE_CLIENT_SECRET,
+        'GMAIL_CLIENT_ID': Config.GMAIL_CLIENT_ID,
+        'GMAIL_CLIENT_SECRET': Config.GMAIL_CLIENT_SECRET,
         'GMAIL_REFRESH_TOKEN': Config.GMAIL_REFRESH_TOKEN,
         'GMAIL_SENDER_EMAIL': Config.GMAIL_SENDER_EMAIL,
+        'GOOGLE_CLIENT_ID': Config.GOOGLE_CLIENT_ID,
+        'GOOGLE_CLIENT_SECRET': Config.GOOGLE_CLIENT_SECRET,
         'OTP_RESEND_COOLDOWN_SECONDS': Config.OTP_RESEND_COOLDOWN_SECONDS,
     }
 
@@ -223,10 +225,12 @@ def gmail_app(tmp_path, monkeypatch):
     monkeypatch.setattr(Config, 'IS_RENDER', False)
     monkeypatch.setattr(Config, 'FORCE_HTTPS', False)
     monkeypatch.setattr(Config, 'SESSION_COOKIE_SECURE', False)
-    monkeypatch.setattr(Config, 'GOOGLE_CLIENT_ID', 'oauth-client-id-123')
-    monkeypatch.setattr(Config, 'GOOGLE_CLIENT_SECRET', 'oauth-client-secret-456')
+    monkeypatch.setattr(Config, 'GMAIL_CLIENT_ID', 'oauth-client-id-123')
+    monkeypatch.setattr(Config, 'GMAIL_CLIENT_SECRET', 'oauth-client-secret-456')
     monkeypatch.setattr(Config, 'GMAIL_REFRESH_TOKEN', 'offline-refresh-token-789')
     monkeypatch.setattr(Config, 'GMAIL_SENDER_EMAIL', 'studyhubsupport456@gmail.com')
+    monkeypatch.setattr(Config, 'GOOGLE_CLIENT_ID', 'login-client-id-123')
+    monkeypatch.setattr(Config, 'GOOGLE_CLIENT_SECRET', 'login-client-secret-456')
     monkeypatch.setattr(Config, 'OTP_RESEND_COOLDOWN_SECONDS', 0)
 
     OTPManager.send_email = staticmethod(SAVED_SEND_EMAIL)
@@ -540,7 +544,9 @@ def test_gmail_oauth_remains_separate_from_google_login(gmail_app, monkeypatch):
     gmail_app.config['GOOGLE_CLIENT_SECRET'] = Config.GOOGLE_CLIENT_SECRET
     init_google_oauth(gmail_app)
 
-    # Clear Gmail refresh token -> Gmail sending disabled, Google Sign-In still enabled!
+    # Clear Gmail credentials -> Gmail sending disabled, Google Sign-In still enabled!
+    monkeypatch.setattr(Config, 'GMAIL_CLIENT_ID', '')
+    monkeypatch.setattr(Config, 'GMAIL_CLIENT_SECRET', '')
     monkeypatch.setattr(Config, 'GMAIL_REFRESH_TOKEN', '')
     assert GmailEmailService.is_configured() is False
     with gmail_app.test_request_context():
@@ -967,3 +973,106 @@ def test_api_acceptance_metadata_and_failed_resend_preserves_prior_otp(gmail_app
     assert r_fail.get_json()['success'] is False
     with client.session_transaction() as sess:
         assert sess['otp_login_student@example.test']['otp'] == '654321'
+
+
+def test_gmail_service_uses_gmail_client_credentials_exclusively(gmail_app, monkeypatch):
+    """GmailEmailService must load GMAIL_CLIENT_ID/GMAIL_CLIENT_SECRET and never depend on GOOGLE_CLIENT_*."""
+    from utils.google_oauth import google_oauth_enabled, init_google_oauth
+
+    # Clear Google Login OAuth credentials -> Gmail API must remain fully configured
+    monkeypatch.setattr(Config, 'GOOGLE_CLIENT_ID', '')
+    monkeypatch.setattr(Config, 'GOOGLE_CLIENT_SECRET', '')
+    gmail_app.config['GOOGLE_CLIENT_ID'] = ''
+    gmail_app.config['GOOGLE_CLIENT_SECRET'] = ''
+    init_google_oauth(gmail_app)
+
+    assert GmailEmailService.is_configured() is True
+    with gmail_app.test_request_context():
+        assert google_oauth_enabled() is False
+
+    refreshed_clients = []
+
+    def _fake_refresh(self, req):
+        refreshed_clients.append((self.client_id, self.client_secret, self.refresh_token))
+        self.token = 'access-token-from-gmail-client'
+
+    with patch('google.oauth2.credentials.Credentials.refresh', _fake_refresh):
+        creds = GmailEmailService._get_credentials(15)
+
+    assert creds.client_id == 'oauth-client-id-123'
+    assert creds.client_secret == 'oauth-client-secret-456'
+    assert creds.refresh_token == 'offline-refresh-token-789'
+    assert refreshed_clients == [('oauth-client-id-123', 'oauth-client-secret-456', 'offline-refresh-token-789')]
+
+    # Clearing GMAIL_CLIENT_ID disables Gmail API even when GOOGLE_CLIENT_* is populated
+    monkeypatch.setattr(Config, 'GOOGLE_CLIENT_ID', 'login-only-id')
+    monkeypatch.setattr(Config, 'GOOGLE_CLIENT_SECRET', 'login-only-secret')
+    monkeypatch.setattr(Config, 'GMAIL_CLIENT_ID', '')
+    assert GmailEmailService.is_configured() is False
+
+
+def test_separated_oauth_end_to_end_gmail_google_and_password_otp(
+    gmail_app, captured_gmail_sends, monkeypatch,
+):
+    """Verify Gmail OTP, Continue with Google, Google callback, and password+OTP login together."""
+    from utils.google_oauth import init_google_oauth
+
+    gmail_app.config['PUBLIC_BASE_URL'] = 'https://studyhub.example'
+    gmail_app.config['GOOGLE_CLIENT_ID'] = 'login-client-id-123'
+    gmail_app.config['GOOGLE_CLIENT_SECRET'] = 'login-client-secret-456'
+    init_google_oauth(gmail_app)
+
+    client = gmail_app.test_client()
+
+    # 1. Google Login redirect uses GOOGLE_CLIENT_ID (not GMAIL_CLIENT_ID)
+    fake_oauth_client = MagicMock()
+    fake_oauth_client.authorize_redirect.side_effect = (
+        lambda redirect_uri: gmail_app.response_class(
+            status=302,
+            headers={'Location': f'https://accounts.google.com/o/oauth2/v2/auth?client_id=login-client-id-123&redirect_uri={redirect_uri}'},
+        )
+    )
+    fake_oauth_client.authorize_access_token.return_value = {
+        'userinfo': {
+            'email': 'googleuser@example.test',
+            'email_verified': True,
+            'sub': 'google-sub-999',
+            'name': 'Google Student',
+        }
+    }
+    monkeypatch.setitem(gmail_app.extensions, 'google_oauth_client', fake_oauth_client)
+
+    r_google = client.get('/google')
+    assert r_google.status_code == 302
+    assert 'client_id=login-client-id-123' in r_google.headers['Location']
+    assert 'oauth-client-id-123' not in r_google.headers['Location']
+    fake_oauth_client.authorize_redirect.assert_called_once_with('https://studyhub.example/google/callback')
+
+    # 2. Google OAuth callback signs the user in
+    r_cb = client.get('/google/callback')
+    assert r_cb.status_code == 302
+    with client.session_transaction() as sess:
+        assert sess.get('user_id') is not None
+    client.get('/logout')
+
+    # 3. Existing email/password login + Gmail API OTP verification
+    client.get('/login')
+    with client.session_transaction() as sess:
+        csrf = sess['_csrf_token']
+
+    r_pw = client.post('/login', data={
+        'csrf_token': csrf,
+        'email': 'student@example.test',
+        'password': 'SecretPass123!',
+    })
+    assert r_pw.status_code == 200
+    assert len(captured_gmail_sends) == 1
+    assert captured_gmail_sends[0]['mime']['To'] == 'student@example.test'
+
+    with client.session_transaction() as sess:
+        otp_code = sess['otp_login_student@example.test']['otp']
+
+    r_verify = client.post('/login', data={'csrf_token': csrf, 'otp': otp_code})
+    assert r_verify.status_code == 302
+    with client.session_transaction() as sess:
+        assert sess.get('user_id') is not None

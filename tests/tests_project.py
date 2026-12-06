@@ -452,13 +452,15 @@ def test_security():
     # --- Sensitive data not in rendered pages ---
     r = c.get("/login")
     body = r.get_data(as_text=True)
-    for secret in ["dev-secret-key", "DATABASE_URL", "GMAIL_REFRESH_TOKEN",
-                    "GOOGLE_CLIENT_SECRET", "SECRET_KEY", "password_hash", "traceback"]:
+    for secret in ["dev-secret-key", "DATABASE_URL", "GMAIL_CLIENT_SECRET",
+                    "GMAIL_REFRESH_TOKEN", "GOOGLE_CLIENT_SECRET", "SECRET_KEY",
+                    "password_hash", "traceback"]:
         test("No '%s' in login page" % secret, secret.lower() not in body.lower())
 
     r = c.get("/admin/login")
     body = r.get_data(as_text=True)
-    for secret in ["dev-secret-key", "DATABASE_URL", "GMAIL_REFRESH_TOKEN", "GOOGLE_CLIENT_SECRET"]:
+    for secret in ["dev-secret-key", "DATABASE_URL", "GMAIL_CLIENT_SECRET",
+                    "GMAIL_REFRESH_TOKEN", "GOOGLE_CLIENT_SECRET"]:
         test("No '%s' in admin login page" % secret, secret.lower() not in body.lower())
 
     # --- Debug tracebacks not disclosed ---

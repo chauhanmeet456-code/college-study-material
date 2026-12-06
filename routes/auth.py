@@ -13,6 +13,7 @@ from flask import (
 
 import logging
 import re
+import time
 from collections.abc import Mapping
 
 from config import Config
@@ -103,6 +104,40 @@ def _clear_login_state():
     session.pop('login_password', None)
 
 
+def _prune_oauth_states(max_kept=2):
+    """Drop expired or excess Authlib OAuth state keys to prevent cookie bloat."""
+    now = time.time()
+    pending = []
+    for key in list(session.keys()):
+        if not key.startswith('_state_google_'):
+            continue
+        entry = session.get(key)
+        exp = entry.get('exp') if isinstance(entry, Mapping) else None
+        if not isinstance(exp, (int, float)) or exp < now:
+            session.pop(key, None)
+        else:
+            pending.append((exp, key))
+    if len(pending) > max_kept:
+        pending.sort()
+        for _, old_key in pending[:len(pending) - max_kept]:
+            session.pop(old_key, None)
+
+
+def _safe_oauth_error_code(exc):
+    """Return a sanitized, non-secret OAuth/Authlib error identifier if present."""
+    raw = getattr(exc, 'error', None)
+    if not raw:
+        return 'none'
+    cleaned = re.sub(r'[^A-Za-z0-9_.-]', '', str(raw))[:64]
+    return cleaned or 'none'
+
+
+def _safe_http_status(exc):
+    resp = getattr(exc, 'response', None)
+    status = getattr(resp, 'status_code', None)
+    return int(status) if isinstance(status, int) else 'none'
+
+
 @auth_bp.route('/google')
 def google_login():
     google = current_app.extensions.get('google_oauth_client')
@@ -115,6 +150,7 @@ def google_login():
         flash('Google sign-in requires a valid HTTPS public URL.', 'warning')
         return redirect(url_for('auth.login'))
 
+    _prune_oauth_states()
     return google.authorize_redirect(callback_uri)
 
 
@@ -125,15 +161,47 @@ def google_callback():
         flash('Google sign-in is not configured. Please use email and password.', 'warning')
         return redirect(url_for('auth.login'))
 
+    oauth_error_param = re.sub(
+        r'[^A-Za-z0-9_.-]', '', str(request.args.get('error') or ''),
+    )[:64] or 'none'
+
     try:
         token = google.authorize_access_token()
-        profile = token.get('userinfo') or google.userinfo()
     except Exception as exc:
-        logger.warning('Google OAuth callback failed (%s)', type(exc).__name__)
+        logger.warning(
+            'Google OAuth callback failed stage=authorize_access_token '
+            'exc=%s oauth_error=%s query_error=%s http_status=%s has_state=%s has_code=%s',
+            type(exc).__name__,
+            _safe_oauth_error_code(exc),
+            oauth_error_param,
+            _safe_http_status(exc),
+            bool(request.args.get('state')),
+            bool(request.args.get('code')),
+        )
         flash('Google sign-in could not be completed. Please try again.', 'danger')
         return redirect(url_for('auth.login'))
 
+    if not isinstance(token, Mapping):
+        logger.warning('Google OAuth callback failed stage=token_shape exc=InvalidToken')
+        flash('Google sign-in could not be completed. Please try again.', 'danger')
+        return redirect(url_for('auth.login'))
+
+    profile = token.get('userinfo')
+    if not profile:
+        try:
+            profile = google.userinfo()
+        except Exception as exc:
+            logger.warning(
+                'Google OAuth callback failed stage=userinfo exc=%s oauth_error=%s http_status=%s',
+                type(exc).__name__,
+                _safe_oauth_error_code(exc),
+                _safe_http_status(exc),
+            )
+            flash('Google sign-in could not be completed. Please try again.', 'danger')
+            return redirect(url_for('auth.login'))
+
     if not isinstance(profile, Mapping):
+        logger.warning('Google OAuth callback failed stage=profile_type exc=InvalidProfile')
         flash('Google did not return a valid account profile.', 'danger')
         return redirect(url_for('auth.login'))
 
@@ -146,17 +214,27 @@ def google_callback():
         or not provider_subject
         or len(provider_subject) > 255
     ):
+        logger.warning(
+            'Google OAuth profile rejected stage=profile_validation '
+            'email_verified=%s has_sub=%s valid_email_len=%s',
+            profile.get('email_verified') is True,
+            bool(provider_subject) and len(provider_subject) <= 255,
+            0 < len(email) <= 254,
+        )
         flash('Google must provide a verified email address to sign in.', 'danger')
         return redirect(url_for('auth.login'))
 
+    db_stage = 'oauth_get_user'
     try:
         user = OAuthAccount.get_user(OAuthAccount.PROVIDER_GOOGLE, provider_subject)
         if not user:
+            db_stage = 'oauth_get_user_by_email'
             user = OAuthAccount.get_user_by_email(email)
             if user:
                 if user.get('deleted_by_user') or not user.get('is_active', 1):
                     flash('This account is unavailable. Please contact StudyHub support.', 'warning')
                     return redirect(url_for('auth.login'))
+                db_stage = 'oauth_link_user'
                 OAuthAccount.link_user(
                     user['id'], OAuthAccount.PROVIDER_GOOGLE, provider_subject,
                 )
@@ -164,11 +242,18 @@ def google_callback():
                 display_name = re.sub(
                     r'[\x00-\x1f\x7f]', '', str(profile.get('name') or ''),
                 ).strip()[:100] or email.split('@', 1)[0][:100]
+                db_stage = 'oauth_create_user'
                 user = OAuthAccount.create_google_user(
                     display_name, email, provider_subject,
                 )
     except Exception as exc:
-        logger.warning('Google account lookup/link failed (%s)', type(exc).__name__)
+        sqlstate = getattr(exc, 'sqlstate', None) or 'none'
+        logger.warning(
+            'Google account lookup/link failed stage=%s exc=%s sqlstate=%s',
+            db_stage,
+            type(exc).__name__,
+            sqlstate,
+        )
         flash('Google sign-in could not be completed. Please try again.', 'danger')
         return redirect(url_for('auth.login'))
 

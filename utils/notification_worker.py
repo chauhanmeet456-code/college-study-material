@@ -115,7 +115,7 @@ def run_worker(poll_interval=None, max_attempts=None, once=False):
     # Log once and exit the worker so the operator knows to configure mail.
     if not notif_mod.OTPManager.is_configured():
         log.warning(
-            'Gmail API is not configured (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET / '
+            'Gmail API is not configured (GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET / '
             'GMAIL_REFRESH_TOKEN / GMAIL_SENDER_EMAIL missing). '
             'Worker will exit. Start with valid Gmail API credentials for delivery.',
         )
