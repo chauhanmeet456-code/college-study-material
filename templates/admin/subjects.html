@@ -56,9 +56,9 @@
       <thead>
         <tr>
           <th scope="col" class="ps-3">Subject Name</th>
-          <th scope="col">Code</th>
+          <th scope="col" class="d-none d-sm-table-cell">Code</th>
           <th scope="col" class="d-none d-md-table-cell">Description</th>
-          <th scope="col">Status</th>
+          <th scope="col" class="d-none d-sm-table-cell">Status</th>
           <th scope="col" class="pe-3 text-end">Actions</th>
         </tr>
       </thead>
@@ -67,22 +67,32 @@
         {% for subject in subjects %}
         <tr>
           <td class="ps-3">
-            <div class="d-flex align-items-center gap-2">
-              <span class="stat-icon" style="width:32px;height:32px;font-size:0.85rem;">
+            <div class="d-flex align-items-start gap-2 min-w-0">
+              <span class="stat-icon flex-shrink-0" style="width:32px;height:32px;font-size:0.85rem;">
                 <i class="fas {{ subject.icon|default('fa-book') }} text-primary-custom" aria-hidden="true"></i>
               </span>
-              <a href="{{ url_for('admin.edit_subject', subject_id=subject.id) }}" class="fw-semibold text-body text-decoration-none">
-                {{ subject.name }}
-              </a>
+              <div class="min-w-0">
+                <a href="{{ url_for('admin.edit_subject', subject_id=subject.id) }}" class="fw-semibold text-body text-decoration-none d-inline-block admin-break-text">
+                  {{ subject.name }}
+                </a>
+                <div class="d-sm-none d-flex flex-wrap align-items-center gap-1 mt-1">
+                  <span class="badge-category">{{ subject.code }}</span>
+                  {% if subject.is_active %}
+                  <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle font-mono" style="font-size:0.7rem;">Active</span>
+                  {% else %}
+                  <span class="badge bg-danger bg-opacity-10 text-danger border border-danger-subtle font-mono" style="font-size:0.7rem;">Inactive</span>
+                  {% endif %}
+                </div>
+              </div>
             </div>
           </td>
-          <td>
+          <td class="d-none d-sm-table-cell">
             <span class="badge-category">{{ subject.code }}</span>
           </td>
           <td class="d-none d-md-table-cell text-secondary small" style="max-width: 320px;">
             {{ subject.description|truncate(75) if subject.description else '-' }}
           </td>
-          <td>
+          <td class="d-none d-sm-table-cell">
             {% if subject.is_active %}
             <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle font-mono" style="font-size:0.75rem;">Active</span>
             {% else %}
@@ -90,7 +100,7 @@
             {% endif %}
           </td>
           <td class="pe-3 text-end">
-            <div class="d-inline-flex gap-1">
+            <div class="d-inline-flex gap-1 flex-wrap justify-content-end">
               <a href="{{ url_for('admin.edit_subject', subject_id=subject.id) }}" class="btn btn-sm btn-outline-primary" title="Edit Subject" aria-label="Edit {{ subject.name }}">
                 <i class="fas fa-edit" aria-hidden="true"></i>
               </a>
@@ -128,7 +138,7 @@
   </div>
 
   {% if total > 10 %}
-  <div class="card-footer bg-transparent border-top d-flex justify-content-between align-items-center flex-wrap gap-2 py-3 px-3">
+  <div class="card-footer bg-transparent border-top d-flex justify-content-between align-items-center flex-wrap gap-2 py-3 px-3 admin-pagination-footer">
     <span class="text-muted small font-mono">
       Showing {{ ((page - 1) * 10) + 1 }} to {{ page * 10 if page * 10 < total else total }} of {{ total }} subjects
     </span>

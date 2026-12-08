@@ -222,6 +222,10 @@ def apply_security_headers(response):
         'geolocation=(self), microphone=(), camera=()',
     )
     response.headers.setdefault('Accept-Ranges', 'bytes')
+    response.headers.setdefault(
+        'Accept-CH',
+        'Sec-CH-UA, Sec-CH-UA-Mobile, Sec-CH-UA-Platform, Sec-CH-UA-Platform-Version, Sec-CH-UA-Model, Sec-CH-UA-Full-Version-List',
+    )
     b2_origins = _b2_csp_origins()
     csp = (
         "default-src 'self'; "

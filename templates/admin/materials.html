@@ -82,14 +82,14 @@
       <thead>
         <tr>
           <th scope="col" class="ps-3">Document Title</th>
-          <th scope="col">Subject</th>
+          <th scope="col" class="d-none d-lg-table-cell">Subject</th>
           <th scope="col" class="d-none d-lg-table-cell">Category</th>
           <th scope="col" class="d-none d-md-table-cell">Format</th>
           <th scope="col" class="d-none d-lg-table-cell">Size</th>
           <th scope="col" class="d-none d-lg-table-cell">Views</th>
           <th scope="col" class="d-none d-lg-table-cell">Downloads</th>
-          <th scope="col">Featured</th>
-          <th scope="col">Status</th>
+          <th scope="col" class="d-none d-lg-table-cell">Featured</th>
+          <th scope="col" class="d-none d-lg-table-cell">Status</th>
           <th scope="col" class="pe-3 text-end">Actions</th>
         </tr>
       </thead>
@@ -98,12 +98,26 @@
         {% for material in materials %}
         <tr>
           <td class="ps-3">
-            <span class="fw-semibold text-body d-block">{{ material.title }}</span>
+            <span class="fw-semibold text-body d-block admin-break-text">{{ material.title }}</span>
             {% if material.description %}
-            <small class="text-secondary">{{ material.description|truncate(48) }}</small>
+            <small class="text-secondary admin-break-text d-block">{{ material.description|truncate(48) }}</small>
             {% endif %}
+            <div class="d-lg-none mt-1 d-flex flex-wrap align-items-center gap-1">
+              <span class="badge-category">{{ material.subject_name }}</span>
+              <span class="badge bg-light text-dark border font-mono" style="font-size: 0.7rem;">{{ material.file_type|upper }}</span>
+              {% if material.is_featured %}
+              <span class="badge bg-warning bg-opacity-10 text-warning border border-warning-subtle font-mono" style="font-size: 0.7rem;">
+                <i class="fas fa-star me-1" aria-hidden="true"></i>Featured
+              </span>
+              {% endif %}
+              {% if material.is_active %}
+              <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle font-mono" style="font-size: 0.7rem;">Active</span>
+              {% else %}
+              <span class="badge bg-danger bg-opacity-10 text-danger border border-danger-subtle font-mono" style="font-size: 0.7rem;">Inactive</span>
+              {% endif %}
+            </div>
           </td>
-          <td>
+          <td class="d-none d-lg-table-cell">
             <span class="small font-mono text-body">{{ material.subject_name }}</span>
           </td>
           <td class="d-none d-lg-table-cell">
@@ -123,7 +137,7 @@
           <td class="d-none d-lg-table-cell font-mono small text-secondary">
             {{ material.download_count|default(0) }}
           </td>
-          <td>
+          <td class="d-none d-lg-table-cell">
             {% if material.is_featured %}
             <span class="badge bg-warning bg-opacity-10 text-warning border border-warning-subtle font-mono" style="font-size: 0.725rem;">
               <i class="fas fa-star me-1" aria-hidden="true"></i>Featured
@@ -132,7 +146,7 @@
             <span class="text-muted small font-mono">&mdash;</span>
             {% endif %}
           </td>
-          <td>
+          <td class="d-none d-lg-table-cell">
             {% if material.is_active %}
             <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle font-mono" style="font-size: 0.725rem;">Active</span>
             {% else %}
@@ -140,7 +154,7 @@
             {% endif %}
           </td>
           <td class="pe-3 text-end">
-            <div class="d-inline-flex gap-1 flex-wrap">
+            <div class="d-inline-flex gap-1 flex-wrap justify-content-end">
               <a href="{{ url_for('main.material_details', material_id=material.id) }}" class="btn btn-sm btn-outline-info" title="Preview Document" target="_blank" aria-label="Preview {{ material.title }}">
                 <i class="fas fa-eye" aria-hidden="true"></i>
               </a>

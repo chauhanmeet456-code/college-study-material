@@ -22,37 +22,42 @@
             {{ (user.name or '?')[0]|upper }}
           </div>
         </div>
-        <h2 class="h5 fw-semibold mb-1">{{ user.name }}</h2>
-        <p class="text-secondary small font-mono mb-2">{{ user.email }}</p>
+        <h2 class="h5 fw-semibold mb-1 admin-break-text">{{ user.name }}</h2>
+        <p class="text-secondary small font-mono mb-2 admin-break-text">{{ user.email }}</p>
         
-        <div class="mb-3">
+        <div class="mb-3 d-flex flex-wrap justify-content-center gap-1">
           {% if user.is_active %}
           <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle font-mono" style="font-size: 0.75rem;">Enrolled &bull; Active</span>
           {% else %}
           <span class="badge bg-danger bg-opacity-10 text-danger border border-danger-subtle font-mono" style="font-size: 0.75rem;">Account Suspended</span>
           {% endif %}
+          {% if not user.last_login %}
+          <span class="badge bg-warning bg-opacity-10 text-warning border border-warning-subtle font-mono" style="font-size: 0.75rem;">
+            <i class="fas fa-clock me-1" aria-hidden="true"></i>Never Logged In
+          </span>
+          {% endif %}
         </div>
 
         <div class="text-start small border-top pt-3">
-          <div class="d-flex justify-content-between py-2 border-bottom">
+          <div class="d-flex justify-content-between py-2 border-bottom admin-kv-row">
             <span class="text-secondary font-mono text-uppercase" style="font-size:0.75rem;">Scholar ID</span>
             <span class="fw-semibold font-mono text-body">#{{ user.id }}</span>
           </div>
-          <div class="d-flex justify-content-between py-2 border-bottom">
+          <div class="d-flex justify-content-between py-2 border-bottom admin-kv-row">
             <span class="text-secondary font-mono text-uppercase" style="font-size:0.75rem;">Enrolled</span>
             <span class="fw-semibold font-mono text-body">{{ user.created_at|default('N/A') }}</span>
           </div>
-          <div class="d-flex justify-content-between py-2 border-bottom">
+          <div class="d-flex justify-content-between py-2 border-bottom admin-kv-row">
             <span class="text-secondary font-mono text-uppercase" style="font-size:0.75rem;">Last Access</span>
             <span class="fw-semibold font-mono text-body">{{ user.last_login|default('Never') }}</span>
           </div>
-          <div class="d-flex justify-content-between py-2">
+          <div class="d-flex justify-content-between py-2 admin-kv-row">
             <span class="text-secondary font-mono text-uppercase" style="font-size:0.75rem;">Profile Image</span>
-            <span class="fw-semibold font-mono text-muted text-truncate" style="max-width: 180px;">{{ user.profile_image|default('default.png') }}</span>
+            <span class="fw-semibold font-mono text-muted admin-break-text" style="max-width: 100%;">{{ user.profile_image|default('default.png') }}</span>
           </div>
         </div>
 
-        <div class="mt-4 pt-3 border-top d-flex gap-2 justify-content-center">
+        <div class="mt-4 pt-3 border-top d-flex flex-wrap gap-2 justify-content-center">
           {% if user.is_active %}
           <form method="POST" action="{{ url_for('admin.deactivate_user', user_id=user.id) }}" class="d-inline">
             {{ csrf_input() }}

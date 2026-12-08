@@ -11,8 +11,8 @@
     <h1 class="font-serif fw-normal mb-1" style="font-size: 2rem;">Scholar Accounts</h1>
     <p class="text-secondary small mb-0">Inspect enrolled students, login telemetry, and account lifecycles.</p>
   </div>
-  <div class="d-flex gap-2 flex-wrap">
-    <a href="{{ url_for('admin.never_logged_in_users') }}" class="btn btn-outline-primary btn-sm d-none d-sm-inline-flex align-items-center">
+  <div class="d-flex gap-2 flex-wrap admin-action-bar">
+    <a href="{{ url_for('admin.never_logged_in_users') }}" class="btn btn-outline-primary btn-sm d-inline-flex align-items-center">
       <i class="fas fa-user-clock me-1" aria-hidden="true"></i>Never Logged In
     </a>
     <a href="{{ url_for('admin.deletion_requests') }}" class="btn btn-outline-warning btn-sm d-inline-flex align-items-center">
@@ -63,10 +63,10 @@
       <thead>
         <tr>
           <th scope="col" class="ps-3">Student Name</th>
-          <th scope="col">Institutional Email</th>
+          <th scope="col" class="d-none d-lg-table-cell">Institutional Email</th>
           <th scope="col" class="d-none d-md-table-cell">Enrolled</th>
           <th scope="col" class="d-none d-lg-table-cell">Last Access</th>
-          <th scope="col">Status</th>
+          <th scope="col" class="d-none d-lg-table-cell">Status</th>
           <th scope="col" class="pe-3 text-end">Actions</th>
         </tr>
       </thead>
@@ -75,20 +75,41 @@
         {% for user in users %}
         <tr>
           <td class="ps-3">
-            <div class="d-flex align-items-center gap-2">
+            <div class="d-flex align-items-start gap-2 min-w-0">
               {% set user_avatar_url = profile_image_url(user.profile_image) %}
               {% if user_avatar_url %}
-              <img src="{{ user_avatar_url }}" class="rounded-circle border" style="width: 34px; height: 34px; object-fit: cover" alt="" data-avatar-img />
+              <img src="{{ user_avatar_url }}" class="rounded-circle border flex-shrink-0" style="width: 34px; height: 34px; object-fit: cover" alt="" data-avatar-img />
               {% endif %}
-              <div class="d-flex align-items-center justify-content-center rounded-circle font-mono fw-bold{% if user_avatar_url %} d-none{% endif %}" style="width: 34px; height: 34px; background-color: rgba(30, 58, 138, 0.08); color: var(--primary); font-size: 0.85rem; border: 1px solid var(--border-color);" data-avatar-fallback>
+              <div class="d-flex align-items-center justify-content-center rounded-circle font-mono fw-bold flex-shrink-0{% if user_avatar_url %} d-none{% endif %}" style="width: 34px; height: 34px; background-color: rgba(30, 58, 138, 0.08); color: var(--primary); font-size: 0.85rem; border: 1px solid var(--border-color);" data-avatar-fallback>
                 {{ (user.name or '?')[0]|upper }}
               </div>
-              <a href="{{ url_for('admin.view_user', user_id=user.id) }}" class="fw-semibold text-body text-decoration-none">
-                {{ user.name }}
-              </a>
+              <div class="min-w-0">
+                <a href="{{ url_for('admin.view_user', user_id=user.id) }}" class="fw-semibold text-body text-decoration-none d-inline-block admin-break-text">
+                  {{ user.name }}
+                </a>
+                <div class="d-lg-none mt-1">
+                  <div class="font-mono small text-secondary admin-break-text">{{ user.email }}</div>
+                  <div class="d-flex flex-wrap align-items-center gap-1 mt-1">
+                    {% if user.is_active %}
+                    <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle font-mono" style="font-size: 0.725rem;">Active</span>
+                    {% else %}
+                    <span class="badge bg-danger bg-opacity-10 text-danger border border-danger-subtle font-mono" style="font-size: 0.725rem;">Inactive</span>
+                    {% endif %}
+                    {% if not user.last_login %}
+                    <span class="badge bg-warning bg-opacity-10 text-warning border border-warning-subtle font-mono" style="font-size: 0.725rem;">
+                      <i class="fas fa-clock me-1" aria-hidden="true"></i>Never Logged In
+                    </span>
+                    {% else %}
+                    <span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary-subtle font-mono" style="font-size: 0.725rem;">
+                      <i class="fas fa-history me-1" aria-hidden="true"></i>{{ user.last_login }}
+                    </span>
+                    {% endif %}
+                  </div>
+                </div>
+              </div>
             </div>
           </td>
-          <td class="font-mono small text-secondary">
+          <td class="d-none d-lg-table-cell font-mono small text-secondary admin-break-text">
             {{ user.email }}
           </td>
           <td class="d-none d-md-table-cell font-mono small text-muted">
@@ -97,7 +118,7 @@
           <td class="d-none d-lg-table-cell font-mono small text-muted">
             {{ user.last_login|default('Never') }}
           </td>
-          <td>
+          <td class="d-none d-lg-table-cell">
             {% if user.is_active %}
             <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle font-mono" style="font-size: 0.725rem;">Active</span>
             {% else %}
@@ -148,7 +169,7 @@
   </div>
 
   {% if total > 10 %}
-  <div class="card-footer bg-transparent border-top d-flex justify-content-between align-items-center flex-wrap gap-2 py-3 px-3">
+  <div class="card-footer bg-transparent border-top d-flex justify-content-between align-items-center flex-wrap gap-2 py-3 px-3 admin-pagination-footer">
     <span class="text-muted small font-mono">
       Showing {{ ((page - 1) * 10) + 1 }} to {{ page * 10 if page * 10 < total else total }} of {{ total }} accounts
     </span>

@@ -111,8 +111,8 @@
           <thead>
             <tr>
               <th scope="col" class="ps-3">Announcement</th>
-              <th scope="col">Audience</th>
-              <th scope="col">Status</th>
+              <th scope="col" class="d-none d-sm-table-cell">Audience</th>
+              <th scope="col" class="d-none d-sm-table-cell">Status</th>
               <th scope="col" class="pe-3 text-end">Actions</th>
             </tr>
           </thead>
@@ -121,24 +121,34 @@
             {% for ann in announcements %}
             <tr>
               <td class="ps-3">
-                <span class="fw-semibold text-body d-block">{{ ann.title }}</span>
+                <span class="fw-semibold text-body d-block admin-break-text">{{ ann.title }}</span>
                 {% if ann.description %}
-                <small class="text-secondary">{{ ann.description|truncate(70) }}</small>
+                <small class="text-secondary d-block admin-break-text">{{ ann.description|truncate(70) }}</small>
                 {% endif %}
                 {% if ann.link %}
-                <div class="font-mono mt-1" style="font-size:0.75rem;">
-                  <a href="{{ ann.link }}" class="text-primary-custom text-decoration-none" target="_blank">
+                <div class="font-mono mt-1 admin-break-text" style="font-size:0.75rem;">
+                  <a href="{{ ann.link }}" class="text-primary-custom text-decoration-none admin-break-text" target="_blank">
                     <i class="fas fa-link me-1" aria-hidden="true"></i>{{ ann.link }}
                   </a>
                 </div>
                 {% endif %}
+                <div class="d-sm-none d-flex flex-wrap align-items-center gap-1 mt-1">
+                  <span class="badge bg-light text-dark border font-mono" style="font-size:0.7rem;">
+                    {{ 'Active Users' if ann.audience == 'active' else 'All Accounts' }}
+                  </span>
+                  {% if ann.is_active %}
+                  <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle font-mono" style="font-size:0.7rem;">Published</span>
+                  {% else %}
+                  <span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary-subtle font-mono" style="font-size:0.7rem;">Draft</span>
+                  {% endif %}
+                </div>
               </td>
-              <td>
+              <td class="d-none d-sm-table-cell">
                 <span class="badge bg-light text-dark border font-mono" style="font-size:0.725rem;">
                   {{ 'Active Users' if ann.audience == 'active' else 'All Accounts' }}
                 </span>
               </td>
-              <td>
+              <td class="d-none d-sm-table-cell">
                 {% if ann.is_active %}
                 <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle font-mono" style="font-size:0.725rem;">Published</span>
                 {% else %}
@@ -146,7 +156,7 @@
                 {% endif %}
               </td>
               <td class="pe-3 text-end">
-                <div class="d-inline-flex gap-1">
+                <div class="d-inline-flex gap-1 flex-wrap justify-content-end">
                   <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editAnnModal{{ ann.id }}" title="Edit Announcement" aria-label="Edit {{ ann.title }}">
                     <i class="fas fa-edit" aria-hidden="true"></i>
                   </button>

@@ -418,7 +418,10 @@ def revoke_session(session_id):
         now = None
         from datetime import datetime as _dt
         now = _dt.now()
-        device = get_request_device_info(request)
+        device = get_request_device_info(
+            request,
+            client_hints=session.get('_device_client_hints'),
+        )
         with immediate_transaction() as conn:
             UserSession.revoke(
                 conn, session_id,
@@ -451,7 +454,10 @@ def revoke_all_sessions():
         from datetime import datetime as _dt
 
         now = _dt.now()
-        device = get_request_device_info(request)
+        device = get_request_device_info(
+            request,
+            client_hints=session.get('_device_client_hints'),
+        )
         with immediate_transaction() as conn:
             changed = UserSession.revoke_all_for_user(
                 conn, user_id,

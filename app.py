@@ -76,6 +76,7 @@ SKIP_SESSION_CHECK_ENDPOINTS = {
     'auth.google_callback',
     'auth.send_otp',
     'auth.verify_otp',
+    'auth.device_hints',
     'auth.forgot_password',
     'auth.reset_password',
     'admin.admin_login',

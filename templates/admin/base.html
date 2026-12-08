@@ -74,11 +74,16 @@
     {% if admin is defined %}
     <div class="sidebar-overlay" id="sidebarOverlay"></div>
 
-    <aside class="sidebar" id="sidebar">
-      <a href="{{ url_for('admin.dashboard') }}" class="sidebar-brand">
-        <i class="fas fa-graduation-cap"></i>
-        <span>StudyHub <span class="badge-category ms-1 text-white-50 border-white-50" style="font-size:0.65rem;">ADMIN</span></span>
-      </a>
+    <aside class="sidebar" id="sidebar" aria-label="Admin navigation">
+      <div class="sidebar-header">
+        <a href="{{ url_for('admin.dashboard') }}" class="sidebar-brand">
+          <i class="fas fa-graduation-cap" aria-hidden="true"></i>
+          <span>StudyHub <span class="badge-category ms-1 text-white-50 border-white-50" style="font-size:0.65rem;">ADMIN</span></span>
+        </a>
+        <button class="sidebar-close d-lg-none" id="sidebarClose" type="button" title="Close navigation" aria-label="Close navigation menu">
+          <i class="fas fa-times" aria-hidden="true"></i>
+        </button>
+      </div>
 
       <div class="sidebar-nav-section">Academics</div>
       <ul class="sidebar-nav">
@@ -160,11 +165,11 @@
     <div class="main-content" {% if not admin is defined %}style="margin-left:0;"{% endif %}>
       {% if admin is defined %}
       <header class="top-header">
-        <div class="d-flex align-items-center gap-3">
-          <button class="sidebar-toggle d-lg-none" id="sidebarToggle" type="button" title="Toggle navigation" aria-label="Toggle navigation">
-            <i class="fas fa-bars"></i>
+        <div class="d-flex align-items-center gap-2 gap-sm-3 flex-grow-1 min-w-0">
+          <button class="sidebar-toggle d-lg-none" id="sidebarToggle" type="button" title="Toggle navigation" aria-label="Toggle navigation menu" aria-controls="sidebar" aria-expanded="false">
+            <i class="fas fa-bars" aria-hidden="true"></i>
           </button>
-          <h5 class="mb-0 fw-semibold font-serif">
+          <h5 class="mb-0 fw-semibold font-serif text-truncate">
             {% block page_title %}Dashboard{% endblock %}
           </h5>
         </div>
@@ -193,18 +198,52 @@
         const toggleBtn = document.getElementById("sidebarToggle");
         const sidebar = document.getElementById("sidebar");
         const overlay = document.getElementById("sidebarOverlay");
+        const closeBtn = document.getElementById("sidebarClose");
         const darkToggle = document.getElementById("darkModeToggle");
         const darkIcon = document.getElementById("darkModeIcon");
         const body = document.body;
 
+        function setSidebarOpen(isOpen) {
+          if (!sidebar || !overlay) return;
+          sidebar.classList.toggle("show", isOpen);
+          overlay.classList.toggle("show", isOpen);
+          body.classList.toggle("sidebar-open", isOpen);
+          if (toggleBtn) {
+            toggleBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+          }
+          if (!isOpen && sidebar.contains(document.activeElement) && toggleBtn && window.innerWidth < 992) {
+            toggleBtn.focus();
+          }
+        }
+
         if (toggleBtn && sidebar && overlay) {
           toggleBtn.addEventListener("click", function () {
-            sidebar.classList.toggle("show");
-            overlay.classList.toggle("show");
+            setSidebarOpen(!sidebar.classList.contains("show"));
           });
           overlay.addEventListener("click", function () {
-            sidebar.classList.remove("show");
-            overlay.classList.remove("show");
+            setSidebarOpen(false);
+          });
+          if (closeBtn) {
+            closeBtn.addEventListener("click", function () {
+              setSidebarOpen(false);
+            });
+          }
+          sidebar.querySelectorAll(".sidebar-nav a").forEach(function (link) {
+            link.addEventListener("click", function () {
+              if (window.innerWidth < 992) {
+                setSidebarOpen(false);
+              }
+            });
+          });
+          document.addEventListener("keydown", function (event) {
+            if (event.key === "Escape" && sidebar.classList.contains("show")) {
+              setSidebarOpen(false);
+            }
+          });
+          window.addEventListener("resize", function () {
+            if (window.innerWidth >= 992 && sidebar.classList.contains("show")) {
+              setSidebarOpen(false);
+            }
           });
         }
 

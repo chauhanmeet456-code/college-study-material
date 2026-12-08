@@ -30,32 +30,33 @@
       <thead>
         <tr>
           <th scope="col" class="ps-3">Timestamp</th>
-          <th scope="col">Administrator</th>
+          <th scope="col" class="d-none d-sm-table-cell">Administrator</th>
           <th scope="col">Action Performed</th>
           <th scope="col" class="d-none d-lg-table-cell">Target Entity</th>
           <th scope="col" class="d-none d-lg-table-cell">IP Origin</th>
-          <th scope="col" class="pe-3">Event Details</th>
+          <th scope="col" class="pe-3 d-none d-md-table-cell">Event Details</th>
         </tr>
       </thead>
       <tbody>
         {% if logs %}
         {% for l in logs %}
         <tr>
-          <td class="ps-3 text-nowrap small font-mono text-secondary">{{ l.get('created_at')|default('—') }}</td>
-          <td class="small fw-medium">
+          <td class="ps-3 text-sm-nowrap small font-mono text-secondary">{{ l.get('created_at')|default('—') }}</td>
+          <td class="d-none d-sm-table-cell small fw-medium">
             {{ l.get('admin_name') or ('Admin #' ~ l.get('admin_id') if l.get('admin_id') else 'System Daemon') }}
           </td>
           <td>
             <span class="badge bg-dark bg-opacity-10 text-body border font-mono" style="font-size:0.75rem;">
               {{ l.get('action') or 'action' }}
             </span>
+            <div class="d-md-none small text-secondary admin-break-text mt-1">{{ l.get('details') or '—' }}</div>
           </td>
           <td class="d-none d-lg-table-cell small font-mono text-secondary">
             {{ (l.get('target_type')|default('—'))|title }}
             {% if l.get('target_id') %}#{{ l.get('target_id') }}{% endif %}
           </td>
           <td class="d-none d-lg-table-cell small font-mono text-secondary">{{ l.get('ip_address') or '—' }}</td>
-          <td class="pe-3 small text-secondary">{{ l.get('details') or '—' }}</td>
+          <td class="pe-3 d-none d-md-table-cell small text-secondary admin-break-text">{{ l.get('details') or '—' }}</td>
         </tr>
         {% endfor %}
         {% else %}
@@ -70,7 +71,7 @@
     </table>
   </div>
   {% if total > 20 %}
-  <div class="card-footer py-2 text-muted small font-mono d-flex justify-content-between align-items-center">
+  <div class="card-footer py-2 text-muted small font-mono d-flex justify-content-between align-items-center flex-wrap gap-2">
     <span>Page {{ page }}</span>
     <span>{{ total }} recorded entries</span>
   </div>

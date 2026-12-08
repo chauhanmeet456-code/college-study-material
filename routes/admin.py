@@ -4,7 +4,7 @@ import logging
 import mimetypes
 import os
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from models.admin import Admin
 from models.subject import Subject, Category
 from models.material import Material, Favorite
@@ -27,7 +27,6 @@ from utils.helpers import (
 )
 from utils.security import csrf_protect, safe_redirect_target
 import secrets
-from datetime import timedelta
 from config import Config
 from urllib.parse import urlparse
 from utils.database import close_cursor, get_connection, get_cursor
@@ -875,7 +874,7 @@ def admin_forgot_password():
             flash('Admin account not found.', 'danger')
             return redirect(url_for('admin.admin_forgot_password'))
         token = secrets.token_urlsafe(32)
-        expires_at = datetime.utcnow() + timedelta(hours=1)
+        expires_at = (datetime.now(timezone.utc) + timedelta(hours=1)).replace(tzinfo=None)
         Admin.set_reset_token(admin['id'], token, expires_at)
         reset_link = url_for('admin.admin_reset_password', token=token, _external=True)
         from utils.otp import OTPManager
@@ -900,14 +899,29 @@ def admin_reset_password(token):
         return redirect(url_for('admin.admin_login'))
     expires_at = admin.get('reset_token_expires_at')
     if expires_at:
-        try:
-            expires_at_dt = datetime.strptime(str(expires_at), '%Y-%m-%d %H:%M:%S.%f')
-        except ValueError:
-            expires_at_dt = datetime.strptime(str(expires_at), '%Y-%m-%d')
-        if datetime.utcnow() > expires_at_dt:
-            Admin.clear_reset_token(admin['id'])
-            flash('Reset link has expired. Please request a new one.', 'danger')
-            return redirect(url_for('admin.admin_forgot_password'))
+        expires_at_dt = None
+        if isinstance(expires_at, datetime):
+            expires_at_dt = expires_at
+        else:
+            raw_expires = str(expires_at).strip()
+            try:
+                expires_at_dt = datetime.fromisoformat(raw_expires)
+            except ValueError:
+                for fmt in ('%Y-%m-%d %H:%M:%S.%f', '%Y-%m-%d %H:%M:%S', '%Y-%m-%d'):
+                    try:
+                        expires_at_dt = datetime.strptime(raw_expires, fmt)
+                        break
+                    except ValueError:
+                        continue
+        if expires_at_dt is not None:
+            if expires_at_dt.tzinfo is None:
+                expires_at_dt = expires_at_dt.replace(tzinfo=timezone.utc)
+            else:
+                expires_at_dt = expires_at_dt.astimezone(timezone.utc)
+            if datetime.now(timezone.utc) > expires_at_dt:
+                Admin.clear_reset_token(admin['id'])
+                flash('Reset link has expired. Please request a new one.', 'danger')
+                return redirect(url_for('admin.admin_forgot_password'))
     if request.method == 'POST':
         password = request.form.get('password', '')
         confirm = request.form.get('confirm_password', '')

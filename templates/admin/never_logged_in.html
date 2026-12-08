@@ -53,10 +53,10 @@
         <tr>
           <th scope="col" class="ps-3">ID</th>
           <th scope="col">Scholar Name</th>
-          <th scope="col">Institutional Email</th>
-          <th scope="col" class="d-none d-md-table-cell">Registered Date</th>
+          <th scope="col" class="d-none d-lg-table-cell">Institutional Email</th>
+          <th scope="col" class="d-none d-lg-table-cell">Registered Date</th>
           <th scope="col" class="d-none d-lg-table-cell">Status</th>
-          <th scope="col" class="pe-3">Session Activity</th>
+          <th scope="col" class="pe-3 d-none d-lg-table-cell">Session Activity</th>
         </tr>
       </thead>
       <tbody>
@@ -64,22 +64,42 @@
         {% for user in users %}
         <tr>
           <td class="ps-3 font-mono small text-secondary">#{{ user.id }}</td>
-          <td>
-            <div class="d-flex align-items-center gap-2">
+          <td class="pe-3">
+            <div class="d-flex align-items-start gap-2 min-w-0">
               {% set user_avatar_url = profile_image_url(user.profile_image) %}
               {% if user_avatar_url %}
-              <img src="{{ user_avatar_url }}" class="rounded-circle border" style="width: 34px; height: 34px; object-fit: cover" alt="" data-avatar-img />
+              <img src="{{ user_avatar_url }}" class="rounded-circle border flex-shrink-0" style="width: 34px; height: 34px; object-fit: cover" alt="" data-avatar-img />
               {% endif %}
-              <div class="rounded-circle bg-secondary bg-opacity-10 text-secondary border d-flex align-items-center justify-content-center font-serif fw-bold{% if user_avatar_url %} d-none{% endif %}" style="width: 34px; height: 34px; font-size: 0.9rem;" data-avatar-fallback>
+              <div class="rounded-circle bg-secondary bg-opacity-10 text-secondary border d-flex align-items-center justify-content-center font-serif fw-bold flex-shrink-0{% if user_avatar_url %} d-none{% endif %}" style="width: 34px; height: 34px; font-size: 0.9rem;" data-avatar-fallback>
                 {{ (user.name or '?')[0]|upper }}
               </div>
-              <a href="{{ url_for('admin.view_user', user_id=user.id) }}" class="fw-medium text-decoration-none">
-                {{ user.name }}
-              </a>
+              <div class="min-w-0">
+                <a href="{{ url_for('admin.view_user', user_id=user.id) }}" class="fw-medium text-decoration-none d-inline-block admin-break-text">
+                  {{ user.name }}
+                </a>
+                <div class="d-lg-none mt-1">
+                  <div class="small font-mono text-secondary admin-break-text">{{ user.email }}</div>
+                  <div class="d-flex flex-wrap align-items-center gap-1 mt-1">
+                    {% if user.is_active %}
+                    <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 font-mono" style="font-size:0.75rem;">Active</span>
+                    {% else %}
+                    <span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 font-mono" style="font-size:0.75rem;">Inactive</span>
+                    {% endif %}
+                    <span class="badge bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25 font-mono" style="font-size:0.75rem;">
+                      <i class="fas fa-clock me-1" aria-hidden="true"></i>Never Logged In
+                    </span>
+                  </div>
+                  {% if user.created_at %}
+                  <div class="small font-mono text-secondary mt-1" style="font-size:0.75rem;">
+                    Registered: {{ user.created_at }}
+                  </div>
+                  {% endif %}
+                </div>
+              </div>
             </div>
           </td>
-          <td class="small font-mono text-secondary">{{ user.email }}</td>
-          <td class="d-none d-md-table-cell small font-mono text-secondary">{{ user.created_at|default('—') }}</td>
+          <td class="d-none d-lg-table-cell small font-mono text-secondary admin-break-text">{{ user.email }}</td>
+          <td class="d-none d-lg-table-cell small font-mono text-secondary">{{ user.created_at|default('—') }}</td>
           <td class="d-none d-lg-table-cell">
             {% if user.is_active %}
             <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 font-mono" style="font-size:0.75rem;">Active</span>
@@ -87,7 +107,7 @@
             <span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 font-mono" style="font-size:0.75rem;">Inactive</span>
             {% endif %}
           </td>
-          <td class="pe-3">
+          <td class="pe-3 d-none d-lg-table-cell">
             <span class="badge bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25 font-mono" style="font-size:0.75rem;">
               <i class="fas fa-clock me-1" aria-hidden="true"></i>Never Logged In
             </span>
@@ -106,7 +126,7 @@
     </table>
   </div>
   {% if total > 10 %}
-  <div class="card-footer bg-transparent py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+  <div class="card-footer bg-transparent py-3 d-flex justify-content-between align-items-center flex-wrap gap-2 admin-pagination-footer">
     <span class="text-muted small font-mono">Showing {{ ((page - 1) * 10) + 1 }} to {{ page * 10 if page * 10 < total else total }} of {{ total }} entries</span>
     <nav aria-label="Page navigation">
       <ul class="pagination pagination-sm mb-0">

@@ -32,7 +32,7 @@ from models.session import (
 from models.user import User
 from models.oauth_account import OAuthAccount
 from utils.auth import get_current_user
-from utils.device import get_request_device_info
+from utils.device import get_request_device_info, sanitize_device_hints
 from utils.database import immediate_transaction
 from utils.google_oauth import google_callback_uri
 from utils.otp import OTPManager, EmailDeliveryResult
@@ -99,6 +99,20 @@ def _client_ip():
         if forwarded:
             return forwarded.split(',')[0].strip()
     return request.remote_addr
+
+
+CLIENT_DEVICE_HINTS_SESSION_KEY = '_device_client_hints'
+
+
+def _capture_request_device_hints():
+    """Validate optional UA-CH JSON sent in a login form and cache it in session."""
+    raw = request.form.get('device_hints')
+    if not raw:
+        return
+    clean_hints = sanitize_device_hints(raw)
+    if clean_hints:
+        session[CLIENT_DEVICE_HINTS_SESSION_KEY] = clean_hints
+        session.permanent = True
 
 
 def _clear_login_state():
@@ -460,7 +474,10 @@ def _clear_pending_otp(email, purpose):
 
 def _record_failed_login(user_id, email, category='invalid_credentials'):
     """Persist a failed attempt and an auth event. Never stores a password."""
-    device = get_request_device_info(request)
+    device = get_request_device_info(
+        request,
+        client_hints=session.get(CLIENT_DEVICE_HINTS_SESSION_KEY),
+    )
     ip = _client_ip()
     try:
         FailedLoginAttempt.record(
@@ -604,6 +621,18 @@ def send_otp():
     }, 503
 
 
+@auth_bp.route('/api/device-hints', methods=['POST'])
+@csrf_protect
+def device_hints():
+    """Store sanitized UA-CH hints in session for login and Google OAuth flows."""
+    data = request.get_json(silent=True)
+    clean_hints = sanitize_device_hints(data)
+    if clean_hints:
+        session[CLIENT_DEVICE_HINTS_SESSION_KEY] = clean_hints
+        session.permanent = True
+    return {'success': True, 'stored': bool(clean_hints)}, 200
+
+
 @auth_bp.route('/api/verify-otp', methods=['POST'])
 @csrf_protect
 def verify_otp():
@@ -629,6 +658,7 @@ def login():
     existing_session_warning = 'user_id' in session
 
     if request.method == 'POST':
+        _capture_request_device_hints()
         otp = request.form.get('otp', '').strip()
 
         if otp:
@@ -882,7 +912,10 @@ def _complete_login(user, login_method='password_otp', success_message='Login su
     The old session is revoked inside the same transaction that creates the
     new one, so two simultaneous logins cannot both end up active.
     """
-    device = get_request_device_info(request)
+    device = get_request_device_info(
+        request,
+        client_hints=session.get(CLIENT_DEVICE_HINTS_SESSION_KEY),
+    )
     ip = _client_ip()
     now = _now()
     expires_at = now + timedelta(minutes=Config.SESSION_LIFETIME_MINUTES)
@@ -1079,6 +1112,7 @@ def reset_password():
         return redirect(url_for('auth.forgot_password'))
 
     if request.method == 'POST':
+        _capture_request_device_hints()
         otp = request.form.get('otp', '').strip()
         new_password = request.form.get('new_password', '')
         confirm_password = request.form.get('confirm_password', '')

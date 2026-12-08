@@ -56,7 +56,7 @@
           <thead>
             <tr>
               <th scope="col" class="ps-3">Name</th>
-              <th scope="col">Description</th>
+              <th scope="col" class="d-none d-sm-table-cell">Description</th>
               <th scope="col" class="pe-3 text-end">Actions</th>
             </tr>
           </thead>
@@ -66,8 +66,11 @@
             <tr>
               <td class="ps-3">
                 <span class="badge-category">{{ cat.name }}</span>
+                {% if cat.description %}
+                <div class="d-sm-none text-secondary small admin-break-text mt-1">{{ cat.description|truncate(85) }}</div>
+                {% endif %}
               </td>
-              <td class="text-secondary small">
+              <td class="d-none d-sm-table-cell text-secondary small admin-break-text">
                 {{ cat.description|truncate(85) if cat.description else '-' }}
               </td>
               <td class="pe-3 text-end">

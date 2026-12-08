@@ -70,6 +70,7 @@
                 <input type="hidden" name="replace_session" id="replaceSessionField" value="">
                 <input type="hidden" name="login_submitted" id="loginSubmitted" value="">
                 <input type="hidden" name="delivery_status" id="deliveryStatus" value="">
+                <input type="hidden" name="device_hints" id="deviceHintsField" value="">
 
                 {% if conflict and conflict_sessions %}
                 <div class="session-conflict mb-4">
@@ -169,9 +170,10 @@
                         <small class="text-warning d-block mt-1">Remaining attempts: {{ remaining_attempts }}</small>
                         {% endif %}
                         <small class="text-muted d-block mt-1">A single-use security code has been sent to your email.</small>
+                        {% include "partials/otp_spam_alert.html" %}
                     </div>
 
-                    <div class="d-flex gap-2 mb-3">
+                    <div class="d-flex flex-wrap gap-2 mb-3 otp-actions">
                         <button type="submit" class="btn btn-primary-auth btn-auth flex-fill">
                             <i class="fas fa-check-circle me-2"></i>Verify &amp; Login
                         </button>
@@ -230,6 +232,60 @@
 
         const loginSubmittedField = document.getElementById('loginSubmitted');
         const deliveryStatusField = document.getElementById('deliveryStatus');
+        const deviceHintsField = document.getElementById('deviceHintsField');
+
+        async function collectClientDeviceHints() {
+            const uaData = navigator.userAgentData;
+            if (!uaData) return;
+
+            const payload = {
+                platform: uaData.platform || '',
+                mobile: typeof uaData.mobile === 'boolean' ? uaData.mobile : null,
+                fullVersionList: Array.isArray(uaData.brands)
+                    ? uaData.brands.map(b => ({ brand: b.brand, version: b.version })).slice(0, 8)
+                    : []
+            };
+
+            if (typeof uaData.getHighEntropyValues === 'function') {
+                try {
+                    const high = await uaData.getHighEntropyValues([
+                        'model',
+                        'platformVersion',
+                        'fullVersionList'
+                    ]);
+                    if (high) {
+                        if (typeof high.model === 'string') payload.model = high.model;
+                        if (typeof high.platformVersion === 'string') payload.platformVersion = high.platformVersion;
+                        if (Array.isArray(high.fullVersionList) && high.fullVersionList.length) {
+                            payload.fullVersionList = high.fullVersionList
+                                .map(b => ({ brand: b.brand, version: b.version }))
+                                .slice(0, 8);
+                        }
+                    }
+                } catch (err) {
+                    // Best-effort only: fall back cleanly to low-entropy hints / User-Agent.
+                }
+            }
+
+            if (payload.mobile === null) delete payload.mobile;
+            const serialized = JSON.stringify(payload);
+            if (deviceHintsField) {
+                deviceHintsField.value = serialized;
+            }
+            try {
+                fetch('/api/device-hints', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-Token': '{{ csrf_token() }}'
+                    },
+                    body: serialized,
+                    keepalive: true
+                }).catch(() => {});
+            } catch (err) {}
+        }
+
+        collectClientDeviceHints();
 
         function showLoading(message) {
             if (loadingMessage) loadingMessage.textContent = message;

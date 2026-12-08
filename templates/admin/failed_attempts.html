@@ -50,11 +50,11 @@
     <table class="table table-hover mb-0 align-middle">
       <thead>
         <tr>
-          <th scope="col" class="ps-3">Timestamp</th>
+          <th scope="col" class="ps-3 d-none d-sm-table-cell">Timestamp</th>
           <th scope="col">Masked Identifier</th>
           <th scope="col" class="d-none d-lg-table-cell">Account Match</th>
           <th scope="col" class="d-none d-lg-table-cell">Client Device</th>
-          <th scope="col">IP Address</th>
+          <th scope="col" class="d-none d-md-table-cell">IP Address</th>
           <th scope="col" class="pe-3">Failure Classification</th>
         </tr>
       </thead>
@@ -62,8 +62,16 @@
         {% if attempts %}
         {% for a in attempts %}
         <tr>
-          <td class="ps-3 text-nowrap small font-mono text-secondary">{{ a.get('attempted_at')|default('—') }}</td>
-          <td class="small font-mono fw-medium">{{ a.get('email_masked')|default('—') }}</td>
+          <td class="ps-3 d-none d-sm-table-cell text-nowrap small font-mono text-secondary">{{ a.get('attempted_at')|default('—') }}</td>
+          <td class="small font-mono fw-medium admin-break-text">
+            <div>{{ a.get('email_masked')|default('—') }}</div>
+            <div class="d-md-none text-secondary mt-1" style="font-size:0.75rem;">
+              IP: {{ a.get('ip_address')|default('—') }}
+            </div>
+            <div class="d-sm-none text-secondary" style="font-size:0.75rem;">
+              {{ a.get('attempted_at')|default('—') }}
+            </div>
+          </td>
           <td class="d-none d-lg-table-cell small font-mono text-secondary">
             {% if a.get('user_id') %}
             <a href="{{ url_for('admin.view_user', user_id=a.user_id) }}" class="text-decoration-none">
@@ -74,7 +82,7 @@
             {% endif %}
           </td>
           <td class="d-none d-lg-table-cell small text-secondary">{{ a.get('device_description')|default('Unknown Device') }}</td>
-          <td class="small font-mono text-secondary">{{ a.get('ip_address')|default('—') }}</td>
+          <td class="d-none d-md-table-cell small font-mono text-secondary">{{ a.get('ip_address')|default('—') }}</td>
           <td class="pe-3">
             <span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 font-mono" style="font-size:0.75rem;">
               {{ a.get('failure_category')|default('invalid_credentials')|replace('_', ' ')|title }}
@@ -97,7 +105,7 @@
     </table>
   </div>
   {% if total > 25 %}
-  <div class="card-footer py-2 text-muted small font-mono d-flex justify-content-between align-items-center">
+  <div class="card-footer py-2 text-muted small font-mono d-flex justify-content-between align-items-center flex-wrap gap-2">
     <span>Page {{ page }}</span>
     <span>{{ total }} recorded attempt(s)</span>
   </div>

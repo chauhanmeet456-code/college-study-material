@@ -44,10 +44,10 @@
       <thead>
         <tr>
           <th scope="col" class="ps-3">Scholar Name</th>
-          <th scope="col">Email Address</th>
+          <th scope="col" class="d-none d-lg-table-cell">Email Address</th>
           <th scope="col" class="d-none d-md-table-cell">Enrolled</th>
           <th scope="col" class="d-none d-lg-table-cell">Last Access</th>
-          <th scope="col">Deleted At</th>
+          <th scope="col" class="d-none d-lg-table-cell">Deleted At</th>
           <th scope="col" class="pe-3 text-end">Administrative Actions</th>
         </tr>
       </thead>
@@ -56,26 +56,34 @@
         {% for user in users %}
         <tr>
           <td class="ps-3">
-            <div class="d-flex align-items-center gap-2">
+            <div class="d-flex align-items-start gap-2 min-w-0">
               {% set user_avatar_url = profile_image_url(user.profile_image) %}
               {% if user_avatar_url %}
-              <img src="{{ user_avatar_url }}" class="rounded-circle border" style="width: 34px; height: 34px; object-fit: cover" alt="" data-avatar-img />
+              <img src="{{ user_avatar_url }}" class="rounded-circle border flex-shrink-0" style="width: 34px; height: 34px; object-fit: cover" alt="" data-avatar-img />
               {% endif %}
-              <div class="rounded-circle bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 d-flex align-items-center justify-content-center font-serif fw-bold{% if user_avatar_url %} d-none{% endif %}" style="width: 34px; height: 34px; font-size: 0.9rem;" data-avatar-fallback>
+              <div class="rounded-circle bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 d-flex align-items-center justify-content-center font-serif fw-bold flex-shrink-0{% if user_avatar_url %} d-none{% endif %}" style="width: 34px; height: 34px; font-size: 0.9rem;" data-avatar-fallback>
                 {{ (user.name or '?')[0]|upper }}
               </div>
-              <div>
-                <span class="fw-medium text-secondary text-decoration-line-through">{{ user.name }}</span>
-                <span class="badge bg-danger bg-opacity-10 text-danger ms-1 font-mono" style="font-size:0.65rem;">PURGED</span>
+              <div class="min-w-0">
+                <div>
+                  <span class="fw-medium text-secondary text-decoration-line-through admin-break-text">{{ user.name }}</span>
+                  <span class="badge bg-danger bg-opacity-10 text-danger ms-1 font-mono" style="font-size:0.65rem;">PURGED</span>
+                </div>
+                <div class="d-lg-none mt-1">
+                  <div class="small text-secondary font-mono admin-break-text">{{ user.email }}</div>
+                  {% if user.deletion_requested_at %}
+                  <div class="small font-mono text-danger mt-1" style="font-size:0.75rem;">Deleted: {{ user.deletion_requested_at }}</div>
+                  {% endif %}
+                </div>
               </div>
             </div>
           </td>
-          <td class="small text-secondary font-mono">{{ user.email }}</td>
+          <td class="d-none d-lg-table-cell small text-secondary font-mono admin-break-text">{{ user.email }}</td>
           <td class="d-none d-md-table-cell small font-mono text-secondary">{{ user.created_at|default('—') }}</td>
           <td class="d-none d-lg-table-cell small font-mono text-secondary">{{ user.last_login|default('Never') }}</td>
-          <td class="small font-mono text-danger">{{ user.deletion_requested_at|default('—') }}</td>
+          <td class="d-none d-lg-table-cell small font-mono text-danger">{{ user.deletion_requested_at|default('—') }}</td>
           <td class="pe-3 text-end">
-            <div class="d-inline-flex gap-1">
+            <div class="d-inline-flex gap-1 flex-wrap justify-content-end">
               <a href="{{ url_for('admin.view_user', user_id=user.id) }}" class="btn btn-sm btn-outline-secondary" title="View details" target="_blank">
                 <i class="fas fa-eye" aria-hidden="true"></i>
               </a>

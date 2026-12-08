@@ -23,8 +23,8 @@
       <thead>
         <tr>
           <th scope="col" class="ps-3">Scholar Name</th>
-          <th scope="col">Institutional Email</th>
-          <th scope="col">Request Timestamp</th>
+          <th scope="col" class="d-none d-lg-table-cell">Institutional Email</th>
+          <th scope="col" class="d-none d-md-table-cell">Request Timestamp</th>
           <th scope="col" class="pe-3 text-end">Review Actions</th>
         </tr>
       </thead>
@@ -33,21 +33,29 @@
         {% for user in users %}
         <tr>
           <td class="ps-3">
-            <div class="d-flex align-items-center gap-2">
+            <div class="d-flex align-items-start gap-2 min-w-0">
               {% set user_avatar_url = profile_image_url(user.profile_image) %}
               {% if user_avatar_url %}
-              <img src="{{ user_avatar_url }}" class="rounded-circle border" style="width: 34px; height: 34px; object-fit: cover" alt="" data-avatar-img />
+              <img src="{{ user_avatar_url }}" class="rounded-circle border flex-shrink-0" style="width: 34px; height: 34px; object-fit: cover" alt="" data-avatar-img />
               {% endif %}
-              <div class="rounded-circle bg-warning bg-opacity-10 text-dark border border-warning border-opacity-25 d-flex align-items-center justify-content-center font-serif fw-bold{% if user_avatar_url %} d-none{% endif %}" style="width: 34px; height: 34px; font-size: 0.9rem;" data-avatar-fallback>
+              <div class="rounded-circle bg-warning bg-opacity-10 text-dark border border-warning border-opacity-25 d-flex align-items-center justify-content-center font-serif fw-bold flex-shrink-0{% if user_avatar_url %} d-none{% endif %}" style="width: 34px; height: 34px; font-size: 0.9rem;" data-avatar-fallback>
                 {{ (user.name or '?')[0]|upper }}
               </div>
-              <span class="fw-medium">{{ user.name }}</span>
+              <div class="min-w-0">
+                <span class="fw-medium d-inline-block admin-break-text">{{ user.name }}</span>
+                <div class="d-lg-none mt-1">
+                  <div class="small font-mono text-secondary admin-break-text">{{ user.email }}</div>
+                  {% if user.deletion_requested_at %}
+                  <div class="small font-mono text-secondary mt-1" style="font-size:0.75rem;">Requested: {{ user.deletion_requested_at }}</div>
+                  {% endif %}
+                </div>
+              </div>
             </div>
           </td>
-          <td class="small font-mono text-secondary">{{ user.email }}</td>
-          <td class="small font-mono text-secondary">{{ user.deletion_requested_at|default('—') }}</td>
+          <td class="d-none d-lg-table-cell small font-mono text-secondary admin-break-text">{{ user.email }}</td>
+          <td class="d-none d-md-table-cell small font-mono text-secondary">{{ user.deletion_requested_at|default('—') }}</td>
           <td class="pe-3 text-end">
-            <div class="d-inline-flex gap-2">
+            <div class="d-inline-flex gap-1 flex-wrap justify-content-end">
               <form method="POST" action="{{ url_for('admin.activate_user', user_id=user.id) }}" class="d-inline">
                 {{ csrf_input() }}
                 <button type="submit" class="btn btn-sm btn-outline-success d-inline-flex align-items-center" title="Keep Account Active">
