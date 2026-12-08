@@ -398,11 +398,142 @@ def test_oauth_state_nonce_and_flow_tampering_prevention(oauth_cache_app):
     assert 'Account not found. Please register first.' in tamper_resp.get_data(as_text=True)
     assert OAuthAccount.get_user_by_email('attacker@example.test') is None
 
-    # Direct callback without initiating /google or /google/register is rejected
+    # Direct callback without initiating /google or /google/register is rejected cleanly
     client3 = oauth_cache_app.test_client()
     direct_resp = client3.get('/google/callback?state=state-login-tamper&flow=register', follow_redirects=True)
-    assert 'Google sign-in could not be completed. Please try again.' in direct_resp.get_data(as_text=True)
+    assert 'Your sign-in session expired or did not match. Please try again.' in direct_resp.get_data(as_text=True)
     assert OAuthAccount.get_user_by_email('attacker@example.test') is None
+
+
+def test_google_oauth_cancelled_expired_invalid_client_and_multitab_flows(oauth_cache_app):
+    """Verify cancelled OAuth, expired/invalid OAuth responses, and multi-tab state isolation."""
+    from authlib.integrations.base_client.errors import MismatchingStateError, OAuthError
+
+    # 1. Cancelled Google OAuth on /register returns to /register with clear message
+    class _CancelledGoogle:
+        def authorize_redirect(self, redirect_uri):
+            return redirect(
+                f'https://accounts.google.com/o/oauth2/v2/auth?redirect_uri={redirect_uri}&state=state-cancel-reg'
+            )
+
+        def authorize_access_token(self):
+            raise OAuthError(error='access_denied', description='User denied access')
+
+    oauth_cache_app.extensions['google_oauth_client'] = _CancelledGoogle()
+    client = oauth_cache_app.test_client()
+    assert client.get('/google/register').status_code == 302
+    r_cancel = client.get('/google/callback?error=access_denied&state=state-cancel-reg', follow_redirects=False)
+    assert r_cancel.status_code == 302
+    assert r_cancel.headers['Location'].endswith('/register')
+    assert 'Google sign-in was cancelled.' in client.get('/register').get_data(as_text=True)
+
+    # 2. Expired / mismatched state shows session expired message
+    class _MismatchGoogle:
+        def authorize_redirect(self, redirect_uri):
+            return redirect(f'https://accounts.google.com/o/oauth2/v2/auth?redirect_uri={redirect_uri}&state=s-m')
+
+        def authorize_access_token(self):
+            raise MismatchingStateError()
+
+    oauth_cache_app.extensions['google_oauth_client'] = _MismatchGoogle()
+    client.get('/google')
+    r_mm = client.get('/google/callback?state=s-m', follow_redirects=True)
+    assert 'Your sign-in session expired or did not match. Please try again.' in r_mm.get_data(as_text=True)
+
+    # 3. Expired auth code (invalid_grant)
+    class _ExpiredCodeGoogle:
+        def authorize_redirect(self, redirect_uri):
+            return redirect(f'https://accounts.google.com/o/oauth2/v2/auth?redirect_uri={redirect_uri}&state=s-ig')
+
+        def authorize_access_token(self):
+            raise OAuthError(error='invalid_grant', description='Malformed or expired code')
+
+    oauth_cache_app.extensions['google_oauth_client'] = _ExpiredCodeGoogle()
+    client.get('/google')
+    r_ig = client.get('/google/callback?code=bad&state=s-ig', follow_redirects=True)
+    assert 'Google authorization expired or was already used. Please try again.' in r_ig.get_data(as_text=True)
+
+    # 4. Misconfigured client secret (invalid_client) shows safe config notice without leaking secret
+    class _InvalidClientGoogle:
+        def authorize_redirect(self, redirect_uri):
+            return redirect(f'https://accounts.google.com/o/oauth2/v2/auth?redirect_uri={redirect_uri}&state=s-ic')
+
+        def authorize_access_token(self):
+            raise OAuthError(error='invalid_client', description='secret=never-expose-me')
+
+    oauth_cache_app.extensions['google_oauth_client'] = _InvalidClientGoogle()
+    client.get('/google')
+    r_ic = client.get('/google/callback?code=c&state=s-ic', follow_redirects=True)
+    ic_html = r_ic.get_data(as_text=True)
+    assert 'Google sign-in is temporarily unavailable due to OAuth configuration.' in ic_html
+    assert 'never-expose-me' not in ic_html
+
+    # 5. Multi-tab: starting /google (state-tab1) then /google/register (state-tab2) still allows state-tab1 login
+    class _MultiTabGoogle:
+        counter = 0
+
+        def authorize_redirect(self, redirect_uri):
+            _MultiTabGoogle.counter += 1
+            return redirect(
+                f'https://accounts.google.com/o/oauth2/v2/auth?redirect_uri={redirect_uri}&state=tab-state-{_MultiTabGoogle.counter}'
+            )
+
+        def authorize_access_token(self):
+            return {
+                'userinfo': {
+                    'sub': 'sub-linked-1',
+                    'email': 'linked@example.test',
+                    'email_verified': True,
+                    'name': 'Existing Google User',
+                }
+            }
+
+    oauth_cache_app.extensions['google_oauth_client'] = _MultiTabGoogle()
+    mt_client = oauth_cache_app.test_client()
+    mt_client.get('/google')           # tab-state-1 -> login
+    mt_client.get('/google/register')  # tab-state-2 -> register (overwrites single key, keeps state_flows)
+    r_mt = mt_client.get('/google/callback?state=tab-state-1', follow_redirects=False)
+    assert r_mt.status_code == 302
+    assert r_mt.headers['Location'].endswith('/')
+    with mt_client.session_transaction() as sess:
+        assert sess.get('user_id') == 1
+
+
+def test_google_oauth_session_persistence_and_local_vs_render_urls(oauth_cache_app, monkeypatch):
+    """Verify authenticated session persists on /profile and callback URLs for localhost & Render."""
+    from utils.google_oauth import google_callback_uri, google_oauth_enabled
+
+    _install_fake_google(oauth_cache_app, {
+        'sub': 'sub-linked-1',
+        'email': 'linked@example.test',
+        'email_verified': True,
+        'name': 'Existing Google User',
+    }, fixed_state='state-persist')
+
+    client = oauth_cache_app.test_client()
+    client.get('/google')
+    cb = client.get('/google/callback?state=state-persist', follow_redirects=False)
+    assert cb.status_code == 302
+    assert cb.headers['Location'].endswith('/')
+
+    # Session persists across subsequent authenticated requests
+    prof = client.get('/profile')
+    assert prof.status_code == 200
+    assert 'Existing Google User' in prof.get_data(as_text=True)
+
+    # Localhost development URL check
+    monkeypatch.setitem(oauth_cache_app.config, 'PUBLIC_BASE_URL', 'http://127.0.0.1:5000')
+    monkeypatch.setitem(oauth_cache_app.config, 'IS_RENDER', False)
+    with oauth_cache_app.test_request_context():
+        assert google_oauth_enabled() is True
+        assert google_callback_uri() == 'http://127.0.0.1:5000/google/callback'
+
+    # Render production URL check (both explicit and fallback)
+    monkeypatch.setitem(oauth_cache_app.config, 'IS_RENDER', True)
+    monkeypatch.setitem(oauth_cache_app.config, 'PUBLIC_BASE_URL', '')
+    with oauth_cache_app.test_request_context():
+        assert google_oauth_enabled() is True
+        assert google_callback_uri() == 'https://college-study-material.onrender.com/google/callback'
 
 
 # ---------------------------------------------------------------------------

@@ -114,7 +114,7 @@ GOOGLE_OAUTH_STATE_FLOWS_KEY = 'google_oauth_state_flows'
 VALID_GOOGLE_OAUTH_FLOWS = {'login', 'register'}
 
 
-def _prune_oauth_states(max_kept=2):
+def _prune_oauth_states(max_kept=1):
     """Drop expired or excess Authlib OAuth state keys to prevent cookie bloat."""
     now = time.time()
     pending = []
@@ -219,8 +219,6 @@ def _consume_google_oauth_flow(callback_state):
                 state_flow = candidate
 
     if state_flow in VALID_GOOGLE_OAUTH_FLOWS:
-        if session_flow in VALID_GOOGLE_OAUTH_FLOWS and session_flow != state_flow:
-            return None
         return state_flow
 
     if has_recorded_states:
@@ -230,6 +228,30 @@ def _consume_google_oauth_flow(callback_state):
         return session_flow
 
     return None
+
+
+def _google_error_redirect(flow_hint):
+    """Return user to the page they started from (/register or /login)."""
+    if flow_hint == 'register':
+        return redirect(url_for('auth.register'))
+    return redirect(url_for('auth.login'))
+
+
+def _user_facing_oauth_error(oauth_error, query_error, exc_name):
+    """Map non-sensitive OAuth error codes to helpful user-facing messages."""
+    code = query_error if query_error != 'none' else oauth_error
+    if code == 'access_denied':
+        return 'Google sign-in was cancelled.', 'info'
+    if code == 'mismatching_state' or exc_name == 'MismatchingStateError':
+        return 'Your sign-in session expired or did not match. Please try again.', 'warning'
+    if code == 'invalid_grant':
+        return 'Google authorization expired or was already used. Please try again.', 'warning'
+    if code in ('invalid_client', 'unauthorized_client', 'redirect_uri_mismatch'):
+        return (
+            'Google sign-in is temporarily unavailable due to OAuth configuration. '
+            'Please try again later or use email and password.'
+        ), 'danger'
+    return 'Google sign-in could not be completed. Please try again.', 'danger'
 
 
 def _safe_oauth_error_code(exc):
@@ -277,51 +299,56 @@ def google_callback():
     try:
         token = google.authorize_access_token()
     except Exception as exc:
-        session.pop(GOOGLE_OAUTH_FLOW_KEY, None)
-        session.pop(GOOGLE_OAUTH_STATE_FLOWS_KEY, None)
+        flow_hint = _consume_google_oauth_flow(callback_state)
+        oauth_err = _safe_oauth_error_code(exc)
+        exc_name = type(exc).__name__
         logger.warning(
             'Google OAuth callback failed stage=authorize_access_token '
-            'exc=%s oauth_error=%s query_error=%s http_status=%s has_state=%s has_code=%s',
-            type(exc).__name__,
-            _safe_oauth_error_code(exc),
+            'flow=%s exc=%s oauth_error=%s query_error=%s http_status=%s has_state=%s has_code=%s',
+            flow_hint or 'unknown',
+            exc_name,
+            oauth_err,
             oauth_error_param,
             _safe_http_status(exc),
             bool(callback_state),
             bool(request.args.get('code')),
         )
-        flash('Google sign-in could not be completed. Please try again.', 'danger')
-        return redirect(url_for('auth.login'))
+        msg, category = _user_facing_oauth_error(oauth_err, oauth_error_param, exc_name)
+        flash(msg, category)
+        return _google_error_redirect(flow_hint)
 
     oauth_flow = _consume_google_oauth_flow(callback_state)
     if oauth_flow not in VALID_GOOGLE_OAUTH_FLOWS:
         logger.warning('Google OAuth callback rejected stage=flow_validation reason=missing_or_mismatched_flow')
-        flash('Google sign-in could not be completed. Please try again.', 'danger')
+        flash('Your sign-in session expired or did not match. Please try again.', 'warning')
         return redirect(url_for('auth.login'))
 
     if not isinstance(token, Mapping):
         logger.warning('Google OAuth callback failed stage=token_shape flow=%s exc=InvalidToken', oauth_flow)
         flash('Google sign-in could not be completed. Please try again.', 'danger')
-        return redirect(url_for('auth.login'))
+        return _google_error_redirect(oauth_flow)
 
     profile = token.get('userinfo')
     if not profile:
         try:
             profile = google.userinfo()
         except Exception as exc:
+            oauth_err = _safe_oauth_error_code(exc)
             logger.warning(
                 'Google OAuth callback failed stage=userinfo flow=%s exc=%s oauth_error=%s http_status=%s',
                 oauth_flow,
                 type(exc).__name__,
-                _safe_oauth_error_code(exc),
+                oauth_err,
                 _safe_http_status(exc),
             )
-            flash('Google sign-in could not be completed. Please try again.', 'danger')
-            return redirect(url_for('auth.login'))
+            msg, category = _user_facing_oauth_error(oauth_err, 'none', type(exc).__name__)
+            flash(msg, category)
+            return _google_error_redirect(oauth_flow)
 
     if not isinstance(profile, Mapping):
         logger.warning('Google OAuth callback failed stage=profile_type flow=%s exc=InvalidProfile', oauth_flow)
         flash('Google did not return a valid account profile.', 'danger')
-        return redirect(url_for('auth.login'))
+        return _google_error_redirect(oauth_flow)
 
     email = str(profile.get('email') or '').strip().lower()
     provider_subject = str(profile.get('sub') or '').strip()
@@ -341,7 +368,7 @@ def google_callback():
             0 < len(email) <= 254,
         )
         flash('Google must provide a verified email address to sign in.', 'danger')
-        return redirect(url_for('auth.login'))
+        return _google_error_redirect(oauth_flow)
 
     db_stage = 'oauth_get_user'
     try:
