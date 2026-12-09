@@ -63,27 +63,27 @@ PAGE_DESCRIPTIONS = {
 }
 
 
-def _public_origin():
-    configured_public = current_app.config.get('PUBLIC_BASE_URL')
-    if isinstance(configured_public, str) and configured_public.strip():
-        configured = configured_public.strip()
-    elif configured_public not in (None, ''):
-        return ''
-    else:
-        render_url = (
-            current_app.config.get('RENDER_EXTERNAL_URL')
-            or os.getenv('RENDER_EXTERNAL_URL', '')
-        )
-        if isinstance(render_url, str) and render_url.strip():
-            configured = render_url.strip()
-        elif current_app.config.get('IS_RENDER'):
-            configured = 'https://college-study-material.onrender.com'
-        else:
-            return ''
+def _is_loopback_request():
+    try:
+        request_address = ipaddress.ip_address(request.remote_addr or '')
+        is_local_request = request_address.is_loopback
+    except ValueError:
+        is_local_request = False
 
-    if not isinstance(configured, str):
+    request_hostname = ''
+    try:
+        request_hostname = urlsplit('//' + (request.host or '')).hostname or ''
+        request_address = ipaddress.ip_address(request_hostname)
+        is_local_host = request_address.is_loopback
+    except ValueError:
+        is_local_host = request_hostname.lower() == 'localhost'
+    return is_local_request, is_local_host
+
+
+def _normalize_public_origin(candidate, *, allow_loopback=False):
+    if not isinstance(candidate, str):
         return ''
-    configured = configured.strip()
+    configured = candidate.strip().rstrip('/')
     if not configured:
         return ''
 
@@ -103,32 +103,22 @@ def _public_origin():
     ):
         return ''
 
+    scheme = parsed.scheme.lower()
     hostname = parsed.hostname.lower()
     try:
         address = ipaddress.ip_address(hostname)
     except ValueError:
         address = None
 
-    if parsed.scheme == 'http':
+    if scheme == 'http':
         is_loopback_origin = hostname == 'localhost' or (
             address is not None and address.is_loopback
         )
-        try:
-            request_address = ipaddress.ip_address(request.remote_addr or '')
-            is_local_request = request_address.is_loopback
-        except ValueError:
-            is_local_request = False
-        request_hostname = ''
-        try:
-            request_hostname = urlsplit(
-                '//' + request.host
-            ).hostname or ''
-            request_address = ipaddress.ip_address(request_hostname)
-            is_local_host = request_address.is_loopback
-        except ValueError:
-            is_local_host = request_hostname.lower() == 'localhost'
+        is_local_request, is_local_host = _is_loopback_request()
         if (
-            not is_loopback_origin
+            not allow_loopback
+            or not is_loopback_origin
+            or not (current_app.testing or current_app.debug)
             or not (
                 current_app.testing
                 or current_app.debug
@@ -136,12 +126,10 @@ def _public_origin():
             )
         ):
             return ''
-        if not (current_app.testing or current_app.debug):
-            return ''
-    elif parsed.scheme != 'https':
+    elif scheme != 'https':
         return ''
 
-    if parsed.scheme == 'https' and (
+    if scheme == 'https' and (
         hostname == 'localhost'
         or hostname.endswith((
             '.localhost', '.local', '.test', '.invalid', '.internal',
@@ -156,9 +144,63 @@ def _public_origin():
         return ''
 
     normalized_host = f'[{hostname}]' if ':' in hostname else hostname
-    return parsed.scheme + '://' + normalized_host + (
+    return scheme + '://' + normalized_host + (
         f':{port}' if port is not None else ''
     )
+
+
+def _public_origin():
+    configured_public = (
+        current_app.config['PUBLIC_BASE_URL']
+        if 'PUBLIC_BASE_URL' in current_app.config
+        else os.getenv('PUBLIC_BASE_URL', '')
+    )
+
+    if isinstance(configured_public, str) and configured_public.strip():
+        return _normalize_public_origin(configured_public, allow_loopback=True)
+    if configured_public not in (None, ''):
+        return ''
+
+    # PUBLIC_BASE_URL is unset: resolve a safe production/configured fallback
+    # without ever emitting localhost URLs on public deployments.
+    render_url = (
+        current_app.config['RENDER_EXTERNAL_URL']
+        if 'RENDER_EXTERNAL_URL' in current_app.config
+        else os.getenv('RENDER_EXTERNAL_URL', '')
+    )
+    origin = _normalize_public_origin(render_url, allow_loopback=False)
+    if origin:
+        return origin
+
+    is_render = bool(
+        current_app.config.get('IS_RENDER')
+        or str(os.getenv('RENDER', '')).strip().lower() in {'1', 'true', 'yes', 'on'}
+        or os.getenv('RENDER_SERVICE_ID')
+    )
+    if is_render:
+        return 'https://college-study-material.onrender.com'
+
+    server_name = current_app.config.get('SERVER_NAME')
+    preferred_scheme = str(
+        current_app.config.get('PREFERRED_URL_SCHEME', '') or ''
+    ).strip().lower()
+    if isinstance(server_name, str) and server_name.strip() and preferred_scheme == 'https':
+        origin = _normalize_public_origin(
+            f'https://{server_name.strip()}',
+            allow_loopback=False,
+        )
+        if origin:
+            return origin
+
+    if request.is_secure and request.host:
+        origin = _normalize_public_origin(
+            f'https://{request.host}',
+            allow_loopback=False,
+        )
+        if origin:
+            return origin
+
+    return ''
 
 
 def absolute_public_url(path):
@@ -196,15 +238,27 @@ def build_seo_context():
     )
 
     state_key = (endpoint, is_public, origin, image_exists, image_url)
+    is_local_suppressed = (
+        not origin
+        and not current_app.config.get('IS_RENDER')
+        and not current_app.testing
+        and not current_app.debug
+        and any(_is_loopback_request())
+    )
     if is_public and (not origin or not image_exists or not image_url):
-        _seo_logger.warning(
-            'SEO metadata incomplete endpoint=%s public_page=%s public_origin=%s og_image_exists=%s og_image_url=%s',
-            endpoint or 'none',
-            is_public,
-            origin or 'none',
-            image_exists,
-            image_url or 'none',
-        )
+        if state_key not in _logged_seo_states:
+            if len(_logged_seo_states) >= 128:
+                _logged_seo_states.clear()
+            _logged_seo_states.add(state_key)
+            log_fn = _seo_logger.info if is_local_suppressed and image_exists else _seo_logger.warning
+            log_fn(
+                'SEO metadata incomplete endpoint=%s public_page=%s public_origin=%s og_image_exists=%s og_image_url=%s',
+                endpoint or 'none',
+                is_public,
+                origin or 'none',
+                image_exists,
+                image_url or 'none',
+            )
     else:
         if state_key not in _logged_seo_states:
             if len(_logged_seo_states) >= 128:

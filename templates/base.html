@@ -261,6 +261,79 @@
         footer a { color: var(--text-secondary); text-decoration: none; transition: color 0.15s ease; }
         footer a:hover { color: var(--primary); }
         footer h6 { font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-primary); }
+        footer .social-links .social-icon {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--text-secondary);
+            cursor: default;
+            user-select: none;
+            border-radius: 0.35rem;
+            padding: 0.15rem;
+            transition: color 0.22s ease, transform 0.22s ease;
+        }
+        footer .social-links .social-icon:hover,
+        footer .social-links .social-icon:focus-visible {
+            transform: scale(1.16);
+        }
+        footer .social-links .social-icon--whatsapp:hover,
+        footer .social-links .social-icon--whatsapp:focus-visible {
+            color: #25D366;
+        }
+        footer .social-links .social-icon--instagram i {
+            display: inline-block;
+            background: linear-gradient(45deg, #f09433 0%, #e6683c 25%, #dc2743 50%, #cc2366 75%, #833ab4 100%);
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: var(--text-secondary);
+            transition: -webkit-text-fill-color 0.22s ease;
+        }
+        footer .social-links .social-icon--instagram:hover,
+        footer .social-links .social-icon--instagram:focus-visible {
+            color: #dc2743;
+        }
+        footer .social-links .social-icon--instagram:hover i,
+        footer .social-links .social-icon--instagram:focus-visible i {
+            -webkit-text-fill-color: transparent;
+        }
+        footer .social-links .social-icon--telegram:hover,
+        footer .social-links .social-icon--telegram:focus-visible {
+            color: #229ED9;
+        }
+        footer .social-links .social-icon--linkedin:hover,
+        footer .social-links .social-icon--linkedin:focus-visible {
+            color: #0A66C2;
+        }
+        footer .social-links .social-icon--facebook:hover,
+        footer .social-links .social-icon--facebook:focus-visible {
+            color: #0866FF;
+        }
+        footer .social-links .social-icon--x:hover,
+        footer .social-links .social-icon--x:focus-visible {
+            color: #000000;
+        }
+        body.dark-mode footer .social-links .social-icon--x:hover,
+        body.dark-mode footer .social-links .social-icon--x:focus-visible,
+        [data-bs-theme="dark"] footer .social-links .social-icon--x:hover,
+        [data-bs-theme="dark"] footer .social-links .social-icon--x:focus-visible {
+            color: #FFFFFF;
+        }
+        footer .social-links .social-icon:focus-visible {
+            outline: 2px solid currentColor;
+            outline-offset: 2px;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            footer .social-links .social-icon {
+                transition: color 0.22s ease;
+            }
+            footer .social-links .social-icon--instagram i {
+                transition: -webkit-text-fill-color 0.22s ease;
+            }
+            footer .social-links .social-icon:hover,
+            footer .social-links .social-icon:focus-visible {
+                transform: none;
+            }
+        }
         
         /* Alerts & Flash */
         .flash-container {
@@ -705,18 +778,18 @@
                         <li class="mb-2"><a href="{{ url_for('main.question_papers_page') }}">Question Papers</a></li>
                     </ul>
                 </div>
-                {% block footer_connect %}
                 <div class="col-md-3">
                     <h6 class="fw-semibold mb-3">Connect With Us</h6>
-                    <div class="social-links d-flex gap-3 mb-3">
-                        <a href="https://wa.me/917990682016" target="_blank" title="WhatsApp" class="text-secondary-custom fs-5" aria-label="WhatsApp"><i class="fab fa-whatsapp"></i></a>
-                        <a href="https://www.instagram.com/meet_chauahn_456?igsh=MW9haDZyenV1N3psbg==" target="_blank" title="Instagram" class="text-secondary-custom fs-5" aria-label="Instagram"><i class="fab fa-instagram"></i></a>
-                        <a href="https://www.linkedin.com/in/meet-chauhan-014966399" target="_blank" title="LinkedIn" class="text-secondary-custom fs-5" aria-label="LinkedIn"><i class="fab fa-linkedin"></i></a>
-                        <a href="https://t.me/Meet_chauhan_456" target="_blank" title="Telegram" class="text-secondary-custom fs-5" aria-label="Telegram"><i class="fab fa-telegram"></i></a>
+                    <div class="social-links d-flex flex-wrap gap-3 mb-3">
+                        <span title="WhatsApp" class="social-icon social-icon--whatsapp fs-5" role="img" tabindex="0" aria-label="WhatsApp"><i class="fab fa-whatsapp" aria-hidden="true"></i></span>
+                        <span title="Instagram" class="social-icon social-icon--instagram fs-5" role="img" tabindex="0" aria-label="Instagram"><i class="fab fa-instagram" aria-hidden="true"></i></span>
+                        <span title="Telegram" class="social-icon social-icon--telegram fs-5" role="img" tabindex="0" aria-label="Telegram"><i class="fab fa-telegram" aria-hidden="true"></i></span>
+                        <span title="LinkedIn" class="social-icon social-icon--linkedin fs-5" role="img" tabindex="0" aria-label="LinkedIn"><i class="fab fa-linkedin" aria-hidden="true"></i></span>
+                        <span title="Facebook" class="social-icon social-icon--facebook fs-5" role="img" tabindex="0" aria-label="Facebook"><i class="fab fa-facebook" aria-hidden="true"></i></span>
+                        <span title="Twitter / X" class="social-icon social-icon--x fs-5" role="img" tabindex="0" aria-label="Twitter / X"><i class="fab fa-x-twitter" aria-hidden="true"></i></span>
                     </div>
                     <p class="text-muted mb-0" style="font-size:0.85rem;">{{ settings.get('support_email', 'support@studyhub.edu') }}</p>
                 </div>
-                {% endblock %}
             </div>
             <hr class="my-4">
             <div class="text-center text-secondary" style="font-size:0.85rem;">

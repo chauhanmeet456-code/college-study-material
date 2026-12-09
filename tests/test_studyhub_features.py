@@ -2045,3 +2045,217 @@ def test_mobile_header_account_controls_remain_desktop_only(feature_app):
     assert 'display: none !important;' in mobile_rules
     assert '.studyhub-bottom-nav__profile-avatar > img' in mobile_rules
     assert 'object-fit: cover;' in mobile_rules
+
+
+def test_footer_social_icons_hover_accessibility_and_non_clickable(feature_app):
+    client = feature_app.test_client()
+    expected_labels = (
+        'WhatsApp',
+        'Instagram',
+        'Telegram',
+        'LinkedIn',
+        'Facebook',
+        'Twitter / X',
+    )
+
+    for path in ('/', '/about', '/subjects', '/contact', '/syllabus'):
+        response = client.get(path)
+        assert response.status_code == 200
+        html = response.get_data(as_text=True)
+
+        assert 'footer .social-links .social-icon {' in html
+        assert 'transition: color 0.22s ease, transform 0.22s ease;' in html
+        assert 'footer .social-links .social-icon:hover,' in html
+        assert 'footer .social-links .social-icon:focus-visible {' in html
+        assert 'transform: scale(1.16);' in html
+        assert 'footer .social-links .social-icon--whatsapp:hover' in html
+        assert 'color: #25D366;' in html
+        assert 'footer .social-links .social-icon--instagram i {' in html
+        assert 'linear-gradient(45deg, #f09433 0%, #e6683c 25%, #dc2743 50%, #cc2366 75%, #833ab4 100%)' in html
+        assert '-webkit-text-fill-color: transparent;' in html
+        assert 'footer .social-links .social-icon--telegram:hover' in html
+        assert 'color: #229ED9;' in html
+        assert 'footer .social-links .social-icon--linkedin:hover' in html
+        assert 'color: #0A66C2;' in html
+        assert 'footer .social-links .social-icon--facebook:hover' in html
+        assert 'color: #0866FF;' in html
+        assert 'footer .social-links .social-icon--x:hover' in html
+        assert 'color: #000000;' in html
+        assert 'color: #FFFFFF;' in html
+        assert '@media (prefers-reduced-motion: reduce)' in html
+
+        block_match = re.search(
+            r'<div class="social-links\b.*?</div>',
+            html,
+            re.DOTALL,
+        )
+        assert block_match is not None
+        block = block_match.group(0)
+        assert '<a ' not in block.lower()
+        assert 'href=' not in block.lower()
+        assert 'onclick=' not in block.lower()
+
+        for label in expected_labels:
+            assert f'aria-label="{label}"' in block
+            assert f'title="{label}"' in block
+        assert block.count('role="img"') == len(expected_labels)
+        assert block.count('tabindex="0"') == len(expected_labels)
+
+
+def test_public_pages_seo_metadata_complete_on_home_syllabus_contact(
+    feature_app, monkeypatch, caplog,
+):
+    import logging
+    import utils.seo as seo_module
+
+    monkeypatch.setenv('PUBLIC_BASE_URL', 'https://college-study-material.onrender.com')
+    monkeypatch.setitem(
+        feature_app.config,
+        'PUBLIC_BASE_URL',
+        'https://college-study-material.onrender.com',
+    )
+    monkeypatch.setitem(feature_app.config, 'TESTING', False)
+    monkeypatch.setitem(feature_app.config, 'DEBUG', False)
+    seo_module._logged_seo_states.clear()
+
+    client = feature_app.test_client()
+    titles = {}
+    descriptions = {}
+
+    with caplog.at_level(logging.INFO, logger='studyhub.seo'):
+        for path in ('/', '/syllabus', '/contact'):
+            response = client.get(path)
+            assert response.status_code == 200
+            html = response.get_data(as_text=True)
+            metadata = _metadata(response)
+            expected_url = f'https://college-study-material.onrender.com{path}'
+            expected_image = (
+                'https://college-study-material.onrender.com/static/images/og-studyhub.png'
+            )
+
+            assert sum(item.get('property') == 'og:url' for item in metadata) == 1
+            assert sum(item.get('property') == 'og:image' for item in metadata) == 1
+            assert sum(item.get('name') == 'twitter:card' for item in metadata) == 1
+            assert sum(item.get('name') == 'twitter:image' for item in metadata) == 1
+            assert html.count('rel="canonical"') == 1
+            assert f'<link rel="canonical" href="{expected_url}">' in html
+
+            assert any(
+                item.get('property') == 'og:url'
+                and item.get('content') == expected_url
+                for item in metadata
+            )
+            assert any(
+                item.get('property') == 'og:image'
+                and item.get('content') == expected_image
+                for item in metadata
+            )
+            assert any(
+                item.get('property') == 'og:image:secure_url'
+                and item.get('content') == expected_image
+                for item in metadata
+            )
+            assert any(
+                item.get('name') == 'twitter:card'
+                and item.get('content') == 'summary_large_image'
+                for item in metadata
+            )
+            assert any(
+                item.get('name') == 'twitter:image'
+                and item.get('content') == expected_image
+                for item in metadata
+            )
+
+            titles[path] = next(
+                item['content'] for item in metadata if item.get('property') == 'og:title'
+            )
+            descriptions[path] = next(
+                item['content']
+                for item in metadata
+                if item.get('property') == 'og:description'
+            )
+
+    assert len(set(titles.values())) == 3
+    assert len(set(descriptions.values())) == 3
+    assert not any(
+        'SEO metadata incomplete' in record.getMessage()
+        for record in caplog.records
+    )
+
+
+def test_seo_public_origin_safe_fallbacks_and_no_local_leak(
+    feature_app, monkeypatch, caplog,
+):
+    import logging
+    import utils.seo as seo_module
+
+    monkeypatch.setitem(feature_app.config, 'TESTING', False)
+    monkeypatch.setitem(feature_app.config, 'DEBUG', False)
+    monkeypatch.delenv('PUBLIC_BASE_URL', raising=False)
+    monkeypatch.delenv('RENDER_EXTERNAL_URL', raising=False)
+    monkeypatch.setitem(feature_app.config, 'PUBLIC_BASE_URL', '')
+    monkeypatch.setitem(feature_app.config, 'RENDER_EXTERNAL_URL', '')
+    monkeypatch.setitem(feature_app.config, 'IS_RENDER', False)
+    monkeypatch.setitem(feature_app.config, 'SERVER_NAME', None)
+    monkeypatch.setitem(feature_app.config, 'PREFERRED_URL_SCHEME', 'https')
+
+    client = feature_app.test_client()
+
+    # 1. RENDER_EXTERNAL_URL fallback when PUBLIC_BASE_URL is empty
+    seo_module._logged_seo_states.clear()
+    monkeypatch.setitem(
+        feature_app.config,
+        'RENDER_EXTERNAL_URL',
+        'https://studyhub-staging.onrender.com/',
+    )
+    meta = _metadata(client.get('/syllabus'))
+    assert any(
+        item.get('property') == 'og:url'
+        and item.get('content') == 'https://studyhub-staging.onrender.com/syllabus'
+        for item in meta
+    )
+    assert any(
+        item.get('property') == 'og:image'
+        and item.get('content')
+        == 'https://studyhub-staging.onrender.com/static/images/og-studyhub.png'
+        for item in meta
+    )
+
+    # 2. IS_RENDER canonical Render fallback when both URL vars are empty
+    seo_module._logged_seo_states.clear()
+    monkeypatch.setitem(feature_app.config, 'RENDER_EXTERNAL_URL', '')
+    monkeypatch.setitem(feature_app.config, 'IS_RENDER', True)
+    meta = _metadata(client.get('/contact'))
+    assert any(
+        item.get('property') == 'og:image'
+        and item.get('content')
+        == 'https://college-study-material.onrender.com/static/images/og-studyhub.png'
+        for item in meta
+    )
+
+    # 3. Flask HTTPS request fallback (no localhost / insecure hosts)
+    seo_module._logged_seo_states.clear()
+    monkeypatch.setitem(feature_app.config, 'IS_RENDER', False)
+    meta = _metadata(
+        client.get(
+            '/',
+            headers={'Host': 'portal.studyhub.org', 'X-Forwarded-Proto': 'https'},
+        ),
+    )
+    assert any(
+        item.get('property') == 'og:url'
+        and item.get('content') == 'https://portal.studyhub.org/'
+        for item in meta
+    )
+
+    # 4. Local loopback suppression in non-debug mode never emits localhost and does not warn
+    seo_module._logged_seo_states.clear()
+    monkeypatch.setitem(feature_app.config, 'PUBLIC_BASE_URL', 'http://127.0.0.1:5000')
+    with caplog.at_level(logging.INFO, logger='studyhub.seo'):
+        html = client.get('/', headers={'Host': '127.0.0.1:5000'}).get_data(as_text=True)
+    assert 'http://127.0.0.1:5000' not in html
+    assert not any(
+        record.levelno >= logging.WARNING
+        and 'SEO metadata incomplete' in record.getMessage()
+        for record in caplog.records
+    )
