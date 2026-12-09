@@ -120,11 +120,12 @@ def _login_user(client, email, password):
 
 
 def _login_admin(client):
-    """Log in as the built-in admin account."""
+    """Log in as the built-in admin account, replacing any stale test session."""
     page = client.get('/admin/login')
     token = _csrf_from(page.get_data(as_text=True))
     client.post('/admin/login', data={
         'username': 'admin', 'password': 'admin@123', 'csrf_token': token,
+        'confirm_replace': '1',
     }, follow_redirects=False)
 
 
@@ -533,6 +534,23 @@ def test_revoke_all_sends_no_email(test_user, sent_emails):
         conn.close()
     assert row['total'] == 0, \
         "Expected no notification row for bulk revocation"
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _cleanup_admin_sessions_after_module():
+    yield
+    with app.app_context():
+        conn = get_connection()
+        try:
+            for table in ("admin_sessions", "admin_login_history"):
+                if conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                    (table,),
+                ).fetchone():
+                    conn.execute(f"DELETE FROM {table}")
+            conn.commit()
+        finally:
+            conn.close()
 
 
 if __name__ == '__main__':

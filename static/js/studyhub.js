@@ -3,7 +3,9 @@
 
     function csrfToken() {
         var meta = document.querySelector('meta[name="csrf-token"]');
-        return meta ? meta.content : '';
+        if (meta && meta.content) return meta.content;
+        var input = document.querySelector('input[name="csrf_token"]');
+        return input ? (input.value || '') : '';
     }
 
     function safeLink(value) {
@@ -649,60 +651,197 @@
         }
     }
 
-    var cookieModalElement = document.getElementById('cookieSettingsModal');
-    var cookieModal = cookieModalElement && window.bootstrap
-        ? window.bootstrap.Modal.getOrCreateInstance(cookieModalElement)
-        : null;
-    var cookieSettingsButton = document.querySelector('[data-cookie-settings]');
-    if (cookieSettingsButton) {
-        cookieSettingsButton.addEventListener('click', function () {
-            if (cookieModal) cookieModal.show();
-        });
-    }
-    document.querySelectorAll('a[href="#cookie-settings"]').forEach(function (link) {
-        link.addEventListener('click', function (event) {
-            event.preventDefault();
-            if (cookieModal) cookieModal.show();
-        });
-    });
+    function initCookieConsent() {
+        if (!document.body || document.body.dataset.cookieConsentInitialized === 'true') {
+            return;
+        }
+        document.body.dataset.cookieConsentInitialized = 'true';
 
-    function saveConsent(choice, preferences) {
-        var meta = document.querySelector('meta[name="csrf-token"]');
-        var body = document.body;
-        fetch(document.body.dataset.cookieConsentUrl, {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-CSRF-Token': meta ? meta.content : '',
-                'Accept': 'application/json'
-            },
-            body: JSON.stringify({ choice: choice, preferences: preferences })
-        }).then(function (response) {
-            if (!response.ok) throw new Error('Consent could not be saved');
-            return response.json();
-        }).then(function () {
-            if (preferences) {
-                localStorage.setItem('darkMode', String(body.classList.contains('dark-mode')));
-            } else {
-                localStorage.removeItem('darkMode');
-                body.classList.remove('dark-mode');
-                document.documentElement.setAttribute('data-bs-theme', 'light');
+        var consentUrl = document.body.dataset.cookieConsentUrl;
+        var bannerEl = document.getElementById('cookieConsentBanner');
+        var cookieModalElement = document.getElementById('cookieSettingsModal');
+        var consentSaved = false;
+        var fallbackBackdrop = null;
+
+        function getCookieModal() {
+            if (!cookieModalElement || !window.bootstrap || !window.bootstrap.Modal) {
+                return null;
             }
-            window.location.reload();
-        }).catch(function () {
-            var status = document.getElementById('cookieConsentStatus') ||
-                document.getElementById('cookieSettingsStatus');
-            if (status) status.textContent = 'Your choice could not be saved. Please try again.';
+            return window.bootstrap.Modal.getOrCreateInstance(cookieModalElement);
+        }
+
+        function setBannerHiddenForModal(hidden) {
+            if (!bannerEl || consentSaved) return;
+            if (hidden) {
+                bannerEl.classList.add('d-none');
+            } else {
+                bannerEl.classList.remove('d-none');
+            }
+        }
+
+        if (cookieModalElement) {
+            cookieModalElement.addEventListener('show.bs.modal', function () {
+                setBannerHiddenForModal(true);
+            });
+            cookieModalElement.addEventListener('hide.bs.modal', function () {
+                if (document.activeElement && cookieModalElement.contains(document.activeElement)) {
+                    document.activeElement.blur();
+                }
+            });
+            cookieModalElement.addEventListener('hidden.bs.modal', function () {
+                setBannerHiddenForModal(false);
+            });
+        }
+
+        function openCookieModal() {
+            if (!cookieModalElement) return;
+            setBannerHiddenForModal(true);
+            var modal = getCookieModal();
+            if (modal) {
+                modal.show();
+                return;
+            }
+            cookieModalElement.style.display = 'block';
+            cookieModalElement.classList.add('show');
+            cookieModalElement.removeAttribute('aria-hidden');
+            cookieModalElement.setAttribute('aria-modal', 'true');
+            document.body.classList.add('modal-open');
+            if (!fallbackBackdrop) {
+                fallbackBackdrop = document.createElement('div');
+                fallbackBackdrop.className = 'modal-backdrop fade show';
+                fallbackBackdrop.addEventListener('click', closeCookieModal);
+                document.body.appendChild(fallbackBackdrop);
+            }
+        }
+
+        function closeCookieModal() {
+            if (!cookieModalElement) return;
+            if (document.activeElement && cookieModalElement.contains(document.activeElement)) {
+                document.activeElement.blur();
+            }
+            var modal = getCookieModal();
+            if (modal) {
+                modal.hide();
+            }
+            cookieModalElement.classList.remove('show');
+            cookieModalElement.style.display = 'none';
+            cookieModalElement.setAttribute('aria-hidden', 'true');
+            cookieModalElement.removeAttribute('aria-modal');
+            document.body.classList.remove('modal-open');
+            if (fallbackBackdrop) {
+                fallbackBackdrop.remove();
+                fallbackBackdrop = null;
+            }
+            setBannerHiddenForModal(false);
+        }
+
+        if (cookieModalElement) {
+            cookieModalElement.querySelectorAll('[data-bs-dismiss="modal"]').forEach(function (dismissBtn) {
+                dismissBtn.addEventListener('click', function () {
+                    if (!getCookieModal()) {
+                        closeCookieModal();
+                    }
+                });
+            });
+        }
+
+        document.querySelectorAll('[data-cookie-settings]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                openCookieModal();
+            });
         });
+
+        document.querySelectorAll('a[href="#cookie-settings"]').forEach(function (link) {
+            link.addEventListener('click', function (event) {
+                event.preventDefault();
+                openCookieModal();
+            });
+        });
+
+        function hasInProgressFormState() {
+            if (document.querySelector('#otpSection.active, .session-conflict')) {
+                return true;
+            }
+            var fields = document.querySelectorAll('form input[type="email"], form input[type="text"], form input[type="password"], form textarea');
+            for (var i = 0; i < fields.length; i += 1) {
+                if (fields[i].value && fields[i].value.trim().length > 0) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        function saveConsent(choice, preferences) {
+            if (!consentUrl) return;
+            var body = document.body;
+            var token = csrfToken();
+            fetch(consentUrl, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': token,
+                    'Accept': 'application/json'
+                },
+                body: JSON.stringify({ choice: choice, preferences: preferences })
+            }).then(function (response) {
+                if (!response.ok) throw new Error('Consent could not be saved');
+                return response.json();
+            }).then(function () {
+                consentSaved = true;
+                var consentStatus = document.getElementById('cookieConsentStatus');
+                var settingsStatus = document.getElementById('cookieSettingsStatus');
+                if (consentStatus) consentStatus.textContent = '';
+                if (settingsStatus) settingsStatus.textContent = '';
+                body.dataset.preferencesEnabled = preferences ? 'true' : 'false';
+                if (preferences) {
+                    localStorage.setItem('darkMode', String(body.classList.contains('dark-mode')));
+                } else {
+                    localStorage.removeItem('darkMode');
+                    body.classList.remove('dark-mode');
+                    document.documentElement.setAttribute('data-bs-theme', 'light');
+                }
+                var prefCheckbox = document.getElementById('preferenceCookies');
+                if (prefCheckbox) {
+                    prefCheckbox.checked = Boolean(preferences);
+                }
+                closeCookieModal();
+                if (bannerEl) {
+                    bannerEl.remove();
+                    bannerEl = null;
+                }
+                if (!hasInProgressFormState()) {
+                    window.location.reload();
+                }
+            }).catch(function () {
+                var status = document.getElementById('cookieSettingsStatus') ||
+                    document.getElementById('cookieConsentStatus');
+                if (status) status.textContent = 'Your choice could not be saved. Please try again.';
+            });
+        }
+
+        document.querySelectorAll('[data-cookie-choice]').forEach(function (button) {
+            button.addEventListener('click', function () {
+                var accepts = button.dataset.cookieChoice === 'accept';
+                saveConsent(button.dataset.cookieChoice, accepts);
+            });
+        });
+
+        var saveCookieSettings = document.getElementById('saveCookieSettings');
+        if (saveCookieSettings) {
+            saveCookieSettings.addEventListener('click', function () {
+                var prefCheckbox = document.getElementById('preferenceCookies');
+                var preferences = prefCheckbox ? Boolean(prefCheckbox.checked) : false;
+                saveConsent('settings', preferences);
+            });
+        }
     }
 
-    document.querySelectorAll('[data-cookie-choice]').forEach(function (button) {
-        button.addEventListener('click', function () {
-            var accepts = button.dataset.cookieChoice === 'accept';
-            saveConsent(button.dataset.cookieChoice, accepts);
-        });
-    });
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initCookieConsent);
+    } else {
+        initCookieConsent();
+    }
     function activateAvatarFallback(img) {
         if (!img || img.tagName !== 'IMG') {
             return;
@@ -729,12 +868,4 @@
             activateAvatarFallback(img);
         }
     });
-
-    var saveCookieSettings = document.getElementById('saveCookieSettings');
-    if (saveCookieSettings) {
-        saveCookieSettings.addEventListener('click', function () {
-            var preferences = document.getElementById('preferenceCookies').checked;
-            saveConsent('settings', preferences);
-        });
-    }
 })();

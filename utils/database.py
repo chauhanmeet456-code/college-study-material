@@ -1188,6 +1188,11 @@ def ensure_schema_extensions():
                     except Exception as exc:
                         if "duplicate column" not in str(exc).lower():
                             errors.append(type(exc).__name__)
+            if _has_table(conn, "admins"):
+                from models.admin_session import ensure_admin_security_tables
+                if ensure_admin_security_tables(conn, dialect):
+                    changed = True
+
             if changed:
                 conn.commit()
 
@@ -1332,6 +1337,11 @@ def ensure_schema_extensions():
                     changed = True
                 except Exception:
                     pass
+
+            if _has_table(conn, "admins"):
+                from models.admin_session import ensure_admin_security_tables
+                if ensure_admin_security_tables(conn, dialect):
+                    changed = True
 
             if changed:
                 conn.commit()

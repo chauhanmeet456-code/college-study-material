@@ -13,6 +13,9 @@
     <p class="text-secondary small mb-0">Review real-time authentication events, login telemetry, and active student sessions.</p>
   </div>
   <div class="d-flex gap-2 flex-wrap">
+    <a href="{{ url_for('admin.admin_login_history') }}" class="btn btn-outline-primary btn-sm d-inline-flex align-items-center">
+      <i class="fas fa-user-clock me-1" aria-hidden="true"></i>Admin Login History
+    </a>
     <a href="{{ url_for('admin.failed_attempts') }}" class="btn btn-outline-danger btn-sm d-inline-flex align-items-center">
       <i class="fas fa-ban me-1" aria-hidden="true"></i>Failed Attempts
     </a>

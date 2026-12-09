@@ -28,6 +28,17 @@ def isolated_admin_app(tmp_path, monkeypatch):
 
     app = create_app()
     with app.app_context():
+        conn = get_connection()
+        try:
+            for table in ("admin_sessions", "admin_login_history"):
+                if conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                    (table,),
+                ).fetchone():
+                    conn.execute(f"DELETE FROM {table}")
+            conn.commit()
+        finally:
+            conn.close()
         admin = Admin.get_by_username("admin")
         if admin:
             Admin.update_password(admin["id"], "admin@123")

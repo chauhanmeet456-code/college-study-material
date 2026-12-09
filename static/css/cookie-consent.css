@@ -1,6 +1,6 @@
 .cookie-banner.card {
     position: fixed;
-    z-index: 1060;
+    z-index: 1040;
     bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
     left: 50vw;
     right: auto;
@@ -9,6 +9,26 @@
     width: calc(100% - 2rem);
     border-radius: 10px;
     box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.2), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+    pointer-events: auto;
+}
+
+#cookieSettingsModal {
+    z-index: 1065;
+}
+
+#cookieSettingsModal .form-check-input:not(:disabled),
+#cookieSettingsModal .form-check-label[for="preferenceCookies"] {
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+body.dark-mode .cookie-banner.card,
+[data-bs-theme="dark"] .cookie-banner.card,
+body.dark-mode #cookieSettingsModal .modal-content,
+[data-bs-theme="dark"] #cookieSettingsModal .modal-content {
+    background-color: var(--bg-card, #111722);
+    color: var(--text-primary, #f8fafc);
+    border-color: var(--border-color, rgba(255, 255, 255, 0.12));
 }
 
 @media (max-width: 576px) {

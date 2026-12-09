@@ -146,7 +146,12 @@
           </a>
         </li>
         <li>
-          <a href="{{ url_for('admin.admin_logout') }}" onclick="event.preventDefault(); document.getElementById('logoutForm').submit();">
+          <a href="{{ url_for('admin.admin_login_history') }}" class="{% if request.endpoint == 'admin.admin_login_history' %}active{% endif %}">
+            <i class="fas fa-user-clock"></i> Login History
+          </a>
+        </li>
+        <li>
+          <a href="{{ url_for('admin.admin_logout') }}" id="adminSidebarLogoutLink" onclick="event.preventDefault(); if (window.studyhubAdminLogout) { window.studyhubAdminLogout(); } else { document.getElementById('logoutForm').submit(); }">
             <i class="fas fa-sign-out-alt"></i> Logout
           </a>
         </li>
@@ -161,6 +166,34 @@
     <form id="logoutForm" action="{{ url_for('admin.admin_logout') }}" method="POST" style="display: none">
       {{ csrf_input() }}
     </form>
+
+    {% if admin is defined %}
+    <div class="modal fade" id="adminInactivityModal" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="adminInactivityModalTitle" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border shadow-lg">
+          <div class="modal-header">
+            <h5 class="modal-title fw-semibold" id="adminInactivityModalTitle">
+              <i class="fas fa-hourglass-half text-warning me-2" aria-hidden="true"></i>Session Expiring Soon
+            </h5>
+          </div>
+          <div class="modal-body">
+            <p class="mb-2">You will be logged out in 30 seconds due to inactivity.</p>
+            <p class="small text-secondary font-mono mb-0">
+              Time remaining: <strong id="adminInactivityCountdown">30</strong>s
+            </p>
+          </div>
+          <div class="modal-footer flex-wrap gap-2">
+            <button type="button" class="btn btn-outline-secondary" id="adminLogoutNowBtn">
+              Logout Now
+            </button>
+            <button type="button" class="btn btn-primary" id="adminStayLoggedInBtn">
+              Stay Logged In
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+    {% endif %}
 
     <div class="main-content" {% if not admin is defined %}style="margin-left:0;"{% endif %}>
       {% if admin is defined %}
@@ -288,6 +321,245 @@
     </script>
     <script src="{{ static_asset_url('js/pwa.js') }}" defer></script>
     <script src="{{ static_asset_url('js/studyhub.js') }}" defer></script>
+    {% if admin is defined %}
+    <script>
+      (function () {
+        var WARNING_MS = 150 * 1000;
+        var LOGOUT_MS = 180 * 1000;
+        var HEARTBEAT_THROTTLE_MS = 20 * 1000;
+        var STATUS_POLL_MS = 10 * 1000;
+
+        var STORAGE_ACTIVITY_KEY = "studyhub_admin_last_activity_ts";
+        var STORAGE_LOGOUT_KEY = "studyhub_admin_logout_event";
+
+        var statusUrl = "{{ url_for('admin.admin_session_status') }}";
+        var heartbeatUrl = "{{ url_for('admin.admin_session_heartbeat') }}";
+        var loginUrl = "{{ url_for('admin.admin_login') }}";
+
+        var lastActivityMs = Date.now();
+        var lastHeartbeatMs = Date.now();
+        var warningOpen = false;
+        var loggingOut = false;
+        var warningModal = null;
+        var channel = null;
+
+        try {
+          if (typeof BroadcastChannel === "function") {
+            channel = new BroadcastChannel("studyhub_admin_session");
+          }
+        } catch (_err) {}
+
+        function csrfToken() {
+          var meta = document.querySelector('meta[name="csrf-token"]');
+          return meta ? meta.content : "";
+        }
+
+        function redirectToLogin(notice) {
+          if (loggingOut) return;
+          loggingOut = true;
+          var target = loginUrl;
+          if (notice === "replaced" || notice === "expired") {
+            target += "?notice=" + encodeURIComponent(notice);
+          }
+          window.location.assign(target);
+        }
+
+        function broadcastMessage(payload) {
+          if (channel) {
+            try { channel.postMessage(payload); } catch (_e) {}
+          }
+          try {
+            if (payload.type === "activity") {
+              localStorage.setItem(STORAGE_ACTIVITY_KEY, String(payload.ts));
+            } else if (payload.type === "logout") {
+              localStorage.setItem(STORAGE_LOGOUT_KEY, JSON.stringify({ ts: payload.ts, notice: payload.notice || "" }));
+            }
+          } catch (_e) {}
+        }
+
+        function ensureModal() {
+          if (warningModal) return warningModal;
+          var el = document.getElementById("adminInactivityModal");
+          if (el && window.bootstrap && window.bootstrap.Modal) {
+            warningModal = window.bootstrap.Modal.getOrCreateInstance(el, {
+              backdrop: "static",
+              keyboard: false
+            });
+          }
+          return warningModal;
+        }
+
+        function hideWarningModal() {
+          if (!warningOpen) return;
+          warningOpen = false;
+          var modal = ensureModal();
+          if (modal) modal.hide();
+        }
+
+        function showWarningModal(remainingSec) {
+          var countdown = document.getElementById("adminInactivityCountdown");
+          if (countdown) {
+            countdown.textContent = String(Math.max(1, Math.min(30, remainingSec)));
+          }
+          if (!warningOpen) {
+            warningOpen = true;
+            var modal = ensureModal();
+            if (modal) modal.show();
+          }
+        }
+
+        function sendHeartbeat(force) {
+          var now = Date.now();
+          if (!force && now - lastHeartbeatMs < HEARTBEAT_THROTTLE_MS) {
+            return Promise.resolve(true);
+          }
+          lastHeartbeatMs = now;
+          return fetch(heartbeatUrl, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+              "Content-Type": "application/json",
+              "X-CSRF-Token": csrfToken(),
+              "Accept": "application/json"
+            },
+            body: JSON.stringify({ active: true })
+          }).then(function (resp) {
+            if (resp.status === 401) {
+              return resp.json().catch(function () { return {}; }).then(function (data) {
+                var notice = data.reason || "expired";
+                broadcastMessage({ type: "logout", notice: notice, ts: Date.now() });
+                redirectToLogin(notice);
+                return false;
+              });
+            }
+            return resp.ok;
+          }).catch(function () {
+            return true;
+          });
+        }
+
+        function performManualLogout(notice) {
+          if (loggingOut) return;
+          broadcastMessage({ type: "logout", notice: notice || "", ts: Date.now() });
+          var form = document.getElementById("logoutForm");
+          if (form && !notice) {
+            loggingOut = true;
+            form.submit();
+            return;
+          }
+          fetch("{{ url_for('admin.admin_logout') }}", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+              "X-CSRF-Token": csrfToken(),
+              "Accept": "application/json"
+            }
+          }).catch(function () {}).finally(function () {
+            redirectToLogin(notice || "");
+          });
+        }
+
+        window.studyhubAdminLogout = function () {
+          performManualLogout("");
+        };
+
+        function handleGenuineActivity(event) {
+          if (loggingOut || warningOpen) return;
+          if (event && event.isTrusted === false) return;
+          var now = Date.now();
+          lastActivityMs = now;
+          broadcastMessage({ type: "activity", ts: now });
+          sendHeartbeat(false);
+        }
+
+        ["mousemove", "mousedown", "click", "keydown", "scroll", "touchstart", "pointerdown"].forEach(function (evtName) {
+          document.addEventListener(evtName, handleGenuineActivity, { passive: true });
+        });
+
+        function onRemoteMessage(msg) {
+          if (!msg || typeof msg !== "object") return;
+          if (msg.type === "activity" && typeof msg.ts === "number" && msg.ts > lastActivityMs) {
+            lastActivityMs = msg.ts;
+            hideWarningModal();
+          } else if (msg.type === "logout") {
+            redirectToLogin(msg.notice || "");
+          }
+        }
+
+        if (channel) {
+          channel.onmessage = function (ev) { onRemoteMessage(ev.data); };
+        }
+        window.addEventListener("storage", function (ev) {
+          if (ev.key === STORAGE_ACTIVITY_KEY && ev.newValue) {
+            var ts = Number(ev.newValue);
+            if (!isNaN(ts) && ts > lastActivityMs) {
+              lastActivityMs = ts;
+              hideWarningModal();
+            }
+          } else if (ev.key === STORAGE_LOGOUT_KEY && ev.newValue) {
+            try {
+              var parsed = JSON.parse(ev.newValue);
+              redirectToLogin(parsed && parsed.notice ? parsed.notice : "");
+            } catch (_e) {
+              redirectToLogin("");
+            }
+          }
+        });
+
+        document.addEventListener("DOMContentLoaded", function () {
+          var stayBtn = document.getElementById("adminStayLoggedInBtn");
+          var logoutBtn = document.getElementById("adminLogoutNowBtn");
+          if (stayBtn) {
+            stayBtn.addEventListener("click", function () {
+              var now = Date.now();
+              lastActivityMs = now;
+              hideWarningModal();
+              broadcastMessage({ type: "activity", ts: now });
+              sendHeartbeat(true);
+            });
+          }
+          if (logoutBtn) {
+            logoutBtn.addEventListener("click", function () {
+              performManualLogout("");
+            });
+          }
+        });
+
+        window.setInterval(function () {
+          if (loggingOut) return;
+          var elapsed = Date.now() - lastActivityMs;
+          if (elapsed >= LOGOUT_MS) {
+            performManualLogout("expired");
+          } else if (elapsed >= WARNING_MS) {
+            var rem = Math.ceil((LOGOUT_MS - elapsed) / 1000);
+            showWarningModal(rem);
+          } else {
+            hideWarningModal();
+          }
+        }, 1000);
+
+        window.setInterval(function () {
+          if (loggingOut) return;
+          fetch(statusUrl, {
+            method: "GET",
+            credentials: "same-origin",
+            headers: {
+              "Accept": "application/json",
+              "X-Admin-Background": "1"
+            }
+          }).then(function (resp) {
+            if (resp.status === 401) {
+              return resp.json().catch(function () { return {}; }).then(function (data) {
+                var notice = data.reason || "expired";
+                broadcastMessage({ type: "logout", notice: notice, ts: Date.now() });
+                redirectToLogin(notice);
+              });
+            }
+          }).catch(function () {});
+        }, STATUS_POLL_MS);
+      })();
+    </script>
+    {% endif %}
     {% block extra_js %}{% endblock %}
   </body>
 </html>

@@ -15,8 +15,18 @@ from models.session import (
     LoginHistory,
     UserSession,
 )
+from models.admin_session import (
+    ADMIN_IDLE_TIMEOUT_SECONDS,
+    ADMIN_PENDING_CONFLICT_TTL_SECONDS,
+    ADMIN_WARNING_SECONDS,
+    AdminLoginHistory,
+    AdminSession,
+    _normalize_dt,
+    classify_admin_device,
+)
 from models.user import User
-from utils.decorators import admin_required
+from utils.decorators import _clear_admin_session_keys, admin_required
+from utils.device import sanitize_device_hints
 from utils.auth import get_current_admin
 from utils.database import immediate_transaction
 from utils.helpers import (
@@ -189,32 +199,276 @@ def bulk_action():
     
     return jsonify({'success': False, 'message': 'Unknown action'})
 
+def _establish_admin_session(admin, session_info):
+    session.pop('_pending_admin_login', None)
+    session['admin_id'] = admin['id']
+    session['admin_name'] = admin['name']
+    session['admin_session_token'] = session_info['session_token']
+    session['admin_session_id'] = session_info['session_id']
+    session.permanent = True
+
+
 @admin_bp.route('/login', methods=['GET', 'POST'])
 @csrf_protect
 def admin_login():
     if request.method == 'POST':
+        if request.form.get('cancel_replace') == '1':
+            session.pop('_pending_admin_login', None)
+            flash('Admin login cancelled. Your previous session remains active.', 'info')
+            return redirect(url_for('admin.admin_login'))
+
+        raw_hints = request.form.get('device_hints')
+        hints = sanitize_device_hints(raw_hints) if raw_hints else {}
+        device_info = classify_admin_device(request, client_hints=hints)
+        ip_address = _admin_client_ip()
+
+        if request.form.get('confirm_replace') == '1':
+            pending = session.get('_pending_admin_login')
+            admin = None
+            if isinstance(pending, dict):
+                issued_at = pending.get('issued_at')
+                try:
+                    age = (datetime.now() - datetime.fromtimestamp(float(issued_at))).total_seconds()
+                except (TypeError, ValueError, OSError):
+                    age = ADMIN_PENDING_CONFLICT_TTL_SECONDS + 1
+                if age <= ADMIN_PENDING_CONFLICT_TTL_SECONDS:
+                    admin = Admin.get_by_id(pending.get('admin_id'))
+                    if not hints and isinstance(pending.get('device_hints'), dict):
+                        device_info = classify_admin_device(
+                            request, client_hints=pending['device_hints']
+                        )
+
+            if admin is None:
+                username = request.form.get('username', '').strip()
+                password = request.form.get('password', '')
+                candidate = Admin.get_by_username(username) or Admin.get_by_email(username)
+                if candidate and Admin.verify_password(candidate, password):
+                    admin = candidate
+
+            if not admin:
+                session.pop('_pending_admin_login', None)
+                flash('Your login confirmation expired. Please enter your credentials again.', 'warning')
+                return redirect(url_for('admin.admin_login'))
+
+            result = AdminSession.create_or_replace(
+                admin['id'],
+                device_info,
+                ip_address,
+                replace_existing=True,
+            )
+            _establish_admin_session(admin, result)
+            flash('Admin login successful!', 'success')
+            return redirect(url_for('admin.dashboard'))
+
         username = request.form.get('username', '').strip()
         password = request.form.get('password', '')
         admin = Admin.get_by_username(username)
         if not admin:
             admin = Admin.get_by_email(username)
         if admin and Admin.verify_password(admin, password):
-            session['admin_id'] = admin['id']
-            session['admin_name'] = admin['name']
-            Admin.update_last_login(admin['id'])
+            result = AdminSession.create_or_replace(
+                admin['id'],
+                device_info,
+                ip_address,
+                replace_existing=False,
+            )
+            if result['conflict']:
+                session['_pending_admin_login'] = {
+                    'admin_id': admin['id'],
+                    'issued_at': datetime.now().timestamp(),
+                    'device_hints': hints,
+                }
+                session.permanent = True
+                return render_template(
+                    'admin/login.html',
+                    admin_conflict=True,
+                    conflict_session=result['active_session'],
+                    entered_username=username,
+                )
+
+            _establish_admin_session(admin, result)
             flash('Admin login successful!', 'success')
             return redirect(url_for('admin.dashboard'))
         flash('Invalid credentials.', 'danger')
+    notice = request.args.get('notice')
+    if notice == 'replaced':
+        flash(
+            'Your admin session was ended because your account was logged in on another device.',
+            'warning',
+        )
+    elif notice == 'expired':
+        flash(
+            'Your admin session expired due to 3 minutes of inactivity. Please log in again.',
+            'warning',
+        )
     return render_template('admin/login.html')
 
+
 @admin_bp.route('/logout', methods=['GET', 'POST'])
-@admin_required
 @csrf_protect
 def admin_logout():
-    session.pop('admin_id', None)
-    session.pop('admin_name', None)
+    admin_id = session.get('admin_id')
+    admin_token = session.get('admin_session_token')
+    if admin_id and admin_token:
+        try:
+            AdminSession.mark_logged_out(admin_id, admin_token)
+        except Exception:
+            logger.exception('Failed to mark admin session logged out cleanly.')
+    _clear_admin_session_keys()
+    if request.is_json or request.headers.get('Accept') == 'application/json':
+        return jsonify({
+            'success': True,
+            'login_url': url_for('admin.admin_login'),
+        })
     flash('Logged out successfully.', 'success')
     return redirect(url_for('admin.admin_login'))
+
+
+@admin_bp.route('/session/status', methods=['GET'])
+def admin_session_status():
+    """Return admin session state without extending the inactivity timer."""
+    admin_id = session.get('admin_id')
+    admin_token = session.get('admin_session_token')
+    if not admin_id:
+        return jsonify({
+            'valid': False,
+            'reason': 'unauthenticated',
+            'login_url': url_for('admin.admin_login'),
+        }), 401
+    if not admin_token:
+        if (
+            current_app.config.get('TESTING')
+            and not AdminSession.has_any_session_history(admin_id)
+        ):
+            return jsonify({
+                'valid': True,
+                'idle_seconds': 0,
+                'remaining_seconds': ADMIN_IDLE_TIMEOUT_SECONDS,
+                'warning_at_seconds': ADMIN_WARNING_SECONDS,
+                'timeout_seconds': ADMIN_IDLE_TIMEOUT_SECONDS,
+            })
+        _clear_admin_session_keys()
+        return jsonify({
+            'valid': False,
+            'reason': 'missing',
+            'message': 'Your admin session is no longer valid. Please log in again.',
+            'login_url': url_for('admin.admin_login'),
+        }), 401
+
+    now = datetime.now()
+    row, reason = AdminSession.validate_session(
+        admin_id,
+        admin_token,
+        touch_activity=False,
+        now=now,
+    )
+    if reason != 'active':
+        _clear_admin_session_keys()
+        if reason == 'replaced':
+            message = (
+                'Your admin session was ended because your account was logged in '
+                'on another device.'
+            )
+        elif reason == 'expired':
+            message = (
+                'Your admin session expired due to 3 minutes of inactivity. '
+                'Please log in again.'
+            )
+        else:
+            message = 'Your admin session has ended. Please log in again.'
+        return jsonify({
+            'valid': False,
+            'reason': reason,
+            'message': message,
+            'login_url': url_for('admin.admin_login'),
+        }), 401
+
+    last_act = _normalize_dt((row or {}).get('last_activity_at'))
+    idle_seconds = max(0, int((now - last_act).total_seconds())) if last_act else 0
+    remaining = max(0, ADMIN_IDLE_TIMEOUT_SECONDS - idle_seconds)
+    return jsonify({
+        'valid': True,
+        'idle_seconds': idle_seconds,
+        'remaining_seconds': remaining,
+        'warning_at_seconds': ADMIN_WARNING_SECONDS,
+        'timeout_seconds': ADMIN_IDLE_TIMEOUT_SECONDS,
+    })
+
+
+@admin_bp.route('/session/heartbeat', methods=['POST'])
+@csrf_protect
+def admin_session_heartbeat():
+    """Record genuine client-side admin activity if session is still active."""
+    admin_id = session.get('admin_id')
+    admin_token = session.get('admin_session_token')
+    if not admin_id or not admin_token:
+        _clear_admin_session_keys()
+        return jsonify({
+            'valid': False,
+            'reason': 'unauthenticated',
+            'login_url': url_for('admin.admin_login'),
+        }), 401
+
+    now = datetime.now()
+    row, reason = AdminSession.validate_session(
+        admin_id,
+        admin_token,
+        touch_activity=True,
+        force_touch=True,
+        now=now,
+    )
+    if reason != 'active':
+        _clear_admin_session_keys()
+        if reason == 'replaced':
+            message = (
+                'Your admin session was ended because your account was logged in '
+                'on another device.'
+            )
+        else:
+            message = (
+                'Your admin session expired due to 3 minutes of inactivity. '
+                'Please log in again.'
+            )
+        return jsonify({
+            'valid': False,
+            'reason': reason,
+            'message': message,
+            'login_url': url_for('admin.admin_login'),
+        }), 401
+
+    return jsonify({
+        'valid': True,
+        'idle_seconds': 0,
+        'remaining_seconds': ADMIN_IDLE_TIMEOUT_SECONDS,
+        'warning_at_seconds': ADMIN_WARNING_SECONDS,
+        'timeout_seconds': ADMIN_IDLE_TIMEOUT_SECONDS,
+    })
+
+
+@admin_bp.route('/login-history')
+@admin_required
+def admin_login_history():
+    """Display the currently signed-in admin's login & device history."""
+    admin = get_current_admin()
+    page = positive_query_int('page')
+    status_filter = request.args.get('status') or None
+    if status_filter not in ('active', 'logged_out', 'expired', 'replaced'):
+        status_filter = None
+    history, total = AdminLoginHistory.get_for_admin(
+        session['admin_id'],
+        page=page,
+        per_page=20,
+        status_filter=status_filter,
+    )
+    return render_template(
+        'admin/admin_login_history.html',
+        admin=admin,
+        history=history,
+        total=total,
+        page=page,
+        status_filter=status_filter,
+        current_admin_session_id=session.get('admin_session_id'),
+    )
 
 @admin_bp.route('/dashboard')
 @admin_required

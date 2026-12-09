@@ -44,9 +44,14 @@
           <span class="text-secondary small">Account State</span>
           <span class="badge bg-success bg-opacity-10 text-success font-mono" style="font-size:0.75rem;">Enforced</span>
         </div>
-        <div class="d-flex justify-content-between align-items-center pt-2">
+        <div class="d-flex justify-content-between align-items-center py-2 border-bottom">
           <span class="text-secondary small">Last Successful Sign-in</span>
           <span class="small font-mono text-secondary">{{ admin.last_login if (admin and admin.last_login) else '—' }}</span>
+        </div>
+        <div class="pt-3">
+          <a href="{{ url_for('admin.admin_login_history') }}" class="btn btn-outline-primary btn-sm w-100 d-inline-flex align-items-center justify-content-center">
+            <i class="fas fa-user-clock me-2" aria-hidden="true"></i>View Admin Login History
+          </a>
         </div>
       </div>
     </div>

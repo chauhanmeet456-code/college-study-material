@@ -264,6 +264,51 @@ def init_sqlite():
         
         CREATE INDEX IF NOT EXISTS idx_admin_audit_created_at ON admin_audit_log(created_at);
         CREATE INDEX IF NOT EXISTS idx_admin_audit_admin_id ON admin_audit_log(admin_id);
+
+        CREATE TABLE IF NOT EXISTS admin_sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            admin_id INTEGER NOT NULL,
+            session_token_hash VARCHAR(128) NOT NULL UNIQUE,
+            device_name VARCHAR(255) DEFAULT NULL,
+            device_model VARCHAR(120) DEFAULT NULL,
+            device_type VARCHAR(40) DEFAULT NULL,
+            operating_system VARCHAR(100) DEFAULT NULL,
+            browser_name VARCHAR(80) DEFAULT NULL,
+            browser_version VARCHAR(64) DEFAULT NULL,
+            ip_address VARCHAR(64) DEFAULT NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            last_activity_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            expires_at DATETIME DEFAULT NULL,
+            ended_at DATETIME DEFAULT NULL,
+            status VARCHAR(32) NOT NULL DEFAULT 'active',
+            termination_reason VARCHAR(255) DEFAULT NULL,
+            FOREIGN KEY (admin_id) REFERENCES admins(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_admin_sessions_admin_status ON admin_sessions(admin_id, status);
+        CREATE INDEX IF NOT EXISTS idx_admin_sessions_token ON admin_sessions(session_token_hash);
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_admin_sessions_one_active ON admin_sessions(admin_id) WHERE status = 'active';
+
+        CREATE TABLE IF NOT EXISTS admin_login_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            admin_id INTEGER NOT NULL,
+            session_id INTEGER DEFAULT NULL,
+            device_name VARCHAR(255) DEFAULT NULL,
+            device_model VARCHAR(120) DEFAULT NULL,
+            device_type VARCHAR(40) DEFAULT NULL,
+            operating_system VARCHAR(100) DEFAULT NULL,
+            browser_name VARCHAR(80) DEFAULT NULL,
+            browser_version VARCHAR(64) DEFAULT NULL,
+            ip_address VARCHAR(64) DEFAULT NULL,
+            login_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            last_activity_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            logout_at DATETIME DEFAULT NULL,
+            session_status VARCHAR(64) NOT NULL DEFAULT 'Currently Active',
+            status_code VARCHAR(32) NOT NULL DEFAULT 'active',
+            status_reason VARCHAR(255) DEFAULT NULL,
+            FOREIGN KEY (admin_id) REFERENCES admins(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_admin_login_history_admin_login ON admin_login_history(admin_id, login_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_admin_login_history_session ON admin_login_history(session_id);
         
         CREATE TRIGGER IF NOT EXISTS update_subjects_updated_at
         AFTER UPDATE ON subjects

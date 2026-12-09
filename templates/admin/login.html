@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="csrf-token" content="{{ csrf_token() }}" />
     <title>{% block title %}Admin Login - StudyHub{% endblock %}</title>
     <meta name="robots" content="noindex, nofollow">
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicons/favicon-admin.svg') }}">
@@ -58,6 +59,7 @@
 
         <form method="POST" action="{{ url_for('admin.admin_login') }}" novalidate>
           {{ csrf_input() }}
+          <input type="hidden" name="device_hints" id="adminDeviceHintsField" value="" />
           <div class="mb-3">
             <label for="username" class="form-label">Username or Email</label>
             <div class="input-group">
@@ -67,6 +69,7 @@
                 class="form-control"
                 id="username"
                 name="username"
+                value="{{ entered_username or '' }}"
                 placeholder="admin or admin@studyhub.edu"
                 required
                 autofocus
@@ -126,6 +129,53 @@
         <div class="loading-subtext">Establishing secure session context.</div>
       </div>
     </div>
+
+    {% if admin_conflict %}
+    <div class="modal fade" id="adminAlreadyLoggedInModal" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="adminAlreadyLoggedInTitle" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border shadow-lg">
+          <div class="modal-header">
+            <h5 class="modal-title fw-semibold" id="adminAlreadyLoggedInTitle">
+              <i class="fas fa-exclamation-triangle text-warning me-2" aria-hidden="true"></i>Admin Already Logged In
+            </h5>
+          </div>
+          <div class="modal-body">
+            <p class="mb-3">
+              Your admin account is currently active on another device. Do you want to end the previous session and continue logging in on this device?
+            </p>
+            {% if conflict_session %}
+            <div class="p-3 rounded border bg-body-tertiary small">
+              <div class="fw-semibold mb-1">
+                <i class="fas fa-laptop me-1 text-primary" aria-hidden="true"></i>
+                {{ conflict_session.device_name or 'Active Admin Device' }}
+              </div>
+              <div class="text-secondary">
+                {{ conflict_session.device_type or 'Desktop' }}
+                {% if conflict_session.operating_system %} &middot; {{ conflict_session.operating_system }}{% endif %}
+                {% if conflict_session.browser_name %} &middot; {{ conflict_session.browser_name }}{% if conflict_session.browser_version %} {{ conflict_session.browser_version }}{% endif %}{% endif %}
+              </div>
+              <div class="text-muted font-mono mt-1" style="font-size:0.75rem;">
+                Active since {{ conflict_session.created_at|format_datetime }}
+              </div>
+            </div>
+            {% endif %}
+          </div>
+          <div class="modal-footer flex-wrap gap-2">
+            <form method="POST" action="{{ url_for('admin.admin_login') }}" class="d-flex flex-wrap gap-2 w-100 justify-content-end">
+              {{ csrf_input() }}
+              <input type="hidden" name="device_hints" id="adminConflictDeviceHintsField" value="" />
+              <button type="submit" name="cancel_replace" value="1" class="btn btn-outline-secondary">
+                Cancel
+              </button>
+              <button type="submit" name="confirm_replace" value="1" class="btn btn-primary">
+                End Previous Session &amp; Login
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+    {% endif %}
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
     <script>
@@ -192,6 +242,48 @@
             showLoading("Verifying Credentials...");
             if (adminSubmitBtn) adminSubmitBtn.disabled = true;
           });
+        }
+
+        async function collectAdminDeviceHints() {
+          var uaData = navigator.userAgentData;
+          if (!uaData) return;
+          var payload = {
+            platform: uaData.platform || "",
+            mobile: typeof uaData.mobile === "boolean" ? uaData.mobile : null,
+            fullVersionList: Array.isArray(uaData.brands)
+              ? uaData.brands.map(function (b) { return { brand: b.brand, version: b.version }; }).slice(0, 8)
+              : []
+          };
+          if (typeof uaData.getHighEntropyValues === "function") {
+            try {
+              var high = await uaData.getHighEntropyValues(["model", "platformVersion", "fullVersionList"]);
+              if (high) {
+                if (typeof high.model === "string") payload.model = high.model;
+                if (typeof high.platformVersion === "string") payload.platformVersion = high.platformVersion;
+                if (Array.isArray(high.fullVersionList) && high.fullVersionList.length) {
+                  payload.fullVersionList = high.fullVersionList
+                    .map(function (b) { return { brand: b.brand, version: b.version }; })
+                    .slice(0, 8);
+                }
+              }
+            } catch (_err) {}
+          }
+          if (payload.mobile === null) delete payload.mobile;
+          var serialized = JSON.stringify(payload);
+          var f1 = document.getElementById("adminDeviceHintsField");
+          var f2 = document.getElementById("adminConflictDeviceHintsField");
+          if (f1) f1.value = serialized;
+          if (f2) f2.value = serialized;
+        }
+        collectAdminDeviceHints();
+
+        var conflictModalEl = document.getElementById("adminAlreadyLoggedInModal");
+        if (conflictModalEl && window.bootstrap && window.bootstrap.Modal) {
+          var conflictModal = window.bootstrap.Modal.getOrCreateInstance(conflictModalEl, {
+            backdrop: "static",
+            keyboard: false
+          });
+          conflictModal.show();
         }
       });
     </script>

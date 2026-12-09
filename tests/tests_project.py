@@ -302,6 +302,17 @@ def test_forgot_password():
 def test_admin_authentication():
     """Test 9: Admin authentication and routes."""
     print("\n--- Admin Authentication ---")
+    with app.app_context():
+        conn = get_connection()
+        try:
+            if conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='admin_sessions'"
+            ).fetchone():
+                conn.execute("DELETE FROM admin_sessions")
+                conn.execute("DELETE FROM admin_login_history")
+                conn.commit()
+        finally:
+            conn.close()
     admin = app.test_client()
     page = admin.get("/admin/login")
     tok = csrf_from(page.get_data(as_text=True))
@@ -327,6 +338,7 @@ def test_admin_authentication():
     for path, name in admin_pages:
         r = admin.get(path)
         test(f"Admin GET {path}", r.status_code == 200, f"{r.status_code}")
+    admin.post("/admin/logout", data={"csrf_token": tok})
 
 
 def test_unauthorized_access(uid):
