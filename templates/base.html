@@ -705,6 +705,7 @@
                         <li class="mb-2"><a href="{{ url_for('main.question_papers_page') }}">Question Papers</a></li>
                     </ul>
                 </div>
+                {% block footer_connect %}
                 <div class="col-md-3">
                     <h6 class="fw-semibold mb-3">Connect With Us</h6>
                     <div class="social-links d-flex gap-3 mb-3">
@@ -715,6 +716,7 @@
                     </div>
                     <p class="text-muted mb-0" style="font-size:0.85rem;">{{ settings.get('support_email', 'support@studyhub.edu') }}</p>
                 </div>
+                {% endblock %}
             </div>
             <hr class="my-4">
             <div class="text-center text-secondary" style="font-size:0.85rem;">

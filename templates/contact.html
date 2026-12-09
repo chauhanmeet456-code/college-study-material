@@ -17,10 +17,20 @@
     </p>
   </div>
 
-  {% set address = settings.get('address', 'Sathvara Vidhyarthi Bhavan Vadaj Ahmedabad') %}
-  {% set full_address = address ~ ', Gujarat, India' %}
-  {% set latitude = settings.get('latitude', '23.0225') %}
-  {% set longitude = settings.get('longitude', '72.5714') %}
+  {% set location_name = 'Ahmedabad' %}
+  {% set map_query = 'Ahmedabad, Gujarat, India' %}
+  {% set latitude = '23.0225' %}
+  {% set longitude = '72.5714' %}
+  {% set raw_phone = settings.get('phone', '+91 79****2016')|string %}
+  {% set phone_digits = raw_phone|replace('+', '')|replace(' ', '')|replace('-', '') %}
+  {% if '*' not in raw_phone and phone_digits|length >= 10 %}
+    {% set local_digits = phone_digits[-10:] %}
+    {% set masked_phone = '+91 ' ~ local_digits[:2] ~ '****' ~ local_digits[-4:] %}
+  {% elif '*' in raw_phone %}
+    {% set masked_phone = raw_phone %}
+  {% else %}
+    {% set masked_phone = '+91 79****2016' %}
+  {% endif %}
 
   <!-- Institutional Details Cards -->
   <div class="row g-4 mb-5">
@@ -48,7 +58,7 @@
           </div>
           <span class="text-secondary small fw-semibold text-uppercase d-block mb-1" style="letter-spacing:0.05em;">Voice Line</span>
           <span class="fw-medium font-mono text-break" style="font-size:0.9rem; max-width: 100%;">
-            {{ settings.get('phone', '+91 79906 82016') }}
+            {{ masked_phone }}
           </span>
         </div>
       </div>
@@ -63,7 +73,7 @@
           </div>
           <span class="text-secondary small fw-semibold text-uppercase d-block mb-1" style="letter-spacing:0.05em;">Repository Location</span>
           <span class="fw-medium small text-secondary text-break" style="max-width: 100%; line-height: 1.45;">
-            {{ settings.get('address', 'Sathvara Vidhyarthi Bhavan Vadaj Ahmedabad') }}
+            {{ location_name }}
           </span>
         </div>
       </div>
@@ -81,19 +91,19 @@
             <span class="fw-semibold small text-uppercase" style="letter-spacing:0.04em;">Physical Campus Coordinates</span>
           </div>
         </div>
-        <div class="position-relative w-100 flex-grow-1" style="min-height: 380px;">
+        <div class="position-relative w-100 flex-grow-1" style="min-height: 320px;">
           <iframe
-            src="https://maps.google.com/maps?q={{ full_address | urlencode }}&output=embed"
+            src="https://maps.google.com/maps?q={{ map_query | urlencode }}&ll={{ latitude }},{{ longitude }}&z=12&output=embed"
             loading="lazy"
-            title="StudyHub Location"
-            style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; min-height: 380px; border: 0;"
-            aria-label="Interactive map showing StudyHub location">
+            title="StudyHub Location - Ahmedabad"
+            style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; min-height: 320px; border: 0;"
+            aria-label="Interactive map showing StudyHub location in Ahmedabad">
           </iframe>
         </div>
         <div class="card-footer bg-body-tertiary p-3 text-center border-top">
-          <a href="https://www.google.com/maps/dir/?api=1&destination={{ latitude }},{{ longitude }}"
+          <a href="https://www.google.com/maps/search/?api=1&query={{ map_query | urlencode }}"
              target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm d-inline-flex align-items-center justify-content-center gap-2 text-wrap text-break" style="max-width: 100%;">
-            <i class="fas fa-directions" aria-hidden="true"></i><span>Get Campus Transit Directions</span>
+            <i class="fas fa-map-marker-alt" aria-hidden="true"></i><span>View Ahmedabad on Google Maps</span>
           </a>
         </div>
       </div>
@@ -139,3 +149,5 @@
   </div>
 </div>
 {% endblock %}
+
+{% block footer_connect %}{% endblock %}
