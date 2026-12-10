@@ -214,18 +214,6 @@
                     }
                 });
             }
-
-            setTimeout(function() {
-                document.querySelectorAll('.flash-container .alert').forEach(function(el) {
-                    new bootstrap.Alert(el);
-                    setTimeout(function() {
-                        var alert = bootstrap.Alert.getOrCreateInstance(el);
-                        if (alert) {
-                            alert.close();
-                        }
-                    }, 5000);
-                });
-            }, 100);
         });
     </script>
     {% include "partials/cookie_consent.html" %}

@@ -895,17 +895,6 @@
                 icon.className = isDark ? 'fas fa-sun' : 'fas fa-moon';
                 document.documentElement.setAttribute('data-bs-theme', isDark ? 'dark' : 'light');
             });
-            setTimeout(function() {
-                document.querySelectorAll('.flash-container .alert').forEach(function(el) {
-                    new bootstrap.Alert(el);
-                    setTimeout(function() {
-                        var alert = bootstrap.Alert.getOrCreateInstance(el);
-                        if (alert) {
-                            alert.close();
-                        }
-                    }, 5000);
-                });
-            }, 100);
         });
     </script>
     {% if current_user %}

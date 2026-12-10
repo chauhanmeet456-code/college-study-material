@@ -228,3 +228,29 @@ def test_admin_pages_include_working_cookie_consent(cookie_app):
     )
     assert save_resp.status_code == 200
     assert 'id="cookieConsentBanner"' not in client.get('/admin/dashboard').get_data(as_text=True)
+
+
+def test_templates_use_single_bootstrap_and_guarded_alert_lifecycle():
+    root = Path(__file__).resolve().parents[1]
+    studyhub_js = (root / 'static' / 'js' / 'studyhub.js').read_text(encoding='utf-8')
+    assert 'function initFlashAlerts()' in studyhub_js
+    assert 'studyhubAlertCloseStarted' in studyhub_js
+    assert 'close.bs.alert' in studyhub_js
+    assert 'closed.bs.alert' in studyhub_js
+    assert 'bootstrap.Alert.getOrCreateInstance' in studyhub_js
+    assert 'new bootstrap.Alert' not in studyhub_js
+
+    templates_with_bootstrap = (
+        'templates/base.html',
+        'templates/admin/base.html',
+        'templates/admin/login.html',
+        'templates/auth/login.html',
+        'templates/auth/register.html',
+        'templates/auth/forgot_password.html',
+        'templates/auth/reset_password.html',
+    )
+    for rel_path in templates_with_bootstrap:
+        content = (root / rel_path).read_text(encoding='utf-8')
+        assert content.count('bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js') == 1, rel_path
+        assert 'new bootstrap.Alert' not in content, rel_path
+        assert 'js/studyhub.js' in content, rel_path

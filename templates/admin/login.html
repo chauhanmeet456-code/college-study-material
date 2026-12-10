@@ -209,15 +209,6 @@
           icon.className = isDark ? "fas fa-sun" : "fas fa-moon";
           document.documentElement.setAttribute("data-bs-theme", isDark ? "dark" : "light");
         });
-        setTimeout(function () {
-          document.querySelectorAll(".flash-container .alert").forEach(function (el) {
-            new bootstrap.Alert(el);
-            setTimeout(function () {
-              var alert = bootstrap.Alert.getOrCreateInstance(el);
-              if (alert) alert.close();
-            }, 5000);
-          });
-        }, 100);
 
         var loadingOverlay = document.getElementById("loadingOverlay");
         function showLoading(message) {
@@ -288,5 +279,6 @@
       });
     </script>
     <script src="{{ url_for('static', filename='js/pwa.js') }}" defer></script>
+    <script src="{{ static_asset_url('js/studyhub.js') }}" defer></script>
   </body>
 </html>

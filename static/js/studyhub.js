@@ -837,10 +837,133 @@
         }
     }
 
+    function initFlashAlerts() {
+        if (!document.body || document.body.dataset.flashAlertsInitialized === 'true') {
+            return;
+        }
+        document.body.dataset.flashAlertsInitialized = 'true';
+
+        var alertTimers = [];
+
+        function isAlertClosingOrClosed(el) {
+            return !el
+                || !el.isConnected
+                || el.dataset.studyhubAlertClosing === 'true'
+                || el.dataset.studyhubAlertCloseStarted === 'true'
+                || el.dataset.studyhubAlertClosed === 'true';
+        }
+
+        function clearAlertTimer(el) {
+            if (el && el._studyhubAutoTimer) {
+                window.clearTimeout(el._studyhubAutoTimer);
+                el._studyhubAutoTimer = null;
+            }
+        }
+
+        function closeAlertSafely(el) {
+            if (isAlertClosingOrClosed(el)) {
+                return;
+            }
+            if (window.bootstrap && window.bootstrap.Alert) {
+                var instance = window.bootstrap.Alert.getOrCreateInstance(el);
+                if (instance && instance._element && instance._element.isConnected) {
+                    instance.close();
+                    return;
+                }
+            }
+            clearAlertTimer(el);
+            el.dataset.studyhubAlertClosing = 'true';
+            el.dataset.studyhubAlertClosed = 'true';
+            el.remove();
+        }
+
+        function handleDismissClick(event) {
+            var target = event.target && event.target.nodeType === 1 ? event.target : null;
+            var dismissBtn = target && typeof target.closest === 'function'
+                ? target.closest('[data-bs-dismiss="alert"]')
+                : null;
+            if (!dismissBtn) {
+                return;
+            }
+            var alertEl = dismissBtn.closest('.alert');
+            if (!alertEl) {
+                return;
+            }
+            if (isAlertClosingOrClosed(alertEl)) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                return;
+            }
+            clearAlertTimer(alertEl);
+            alertEl.dataset.studyhubAlertClosing = 'true';
+            dismissBtn.setAttribute('aria-disabled', 'true');
+            if (!window.bootstrap || !window.bootstrap.Alert) {
+                event.preventDefault();
+                alertEl.dataset.studyhubAlertClosed = 'true';
+                alertEl.remove();
+            }
+        }
+
+        if (typeof window.addEventListener === 'function') {
+            window.addEventListener('click', handleDismissClick, true);
+            window.addEventListener('pagehide', function () {
+                while (alertTimers.length) {
+                    window.clearTimeout(alertTimers.pop());
+                }
+            });
+        }
+
+        document.addEventListener('close.bs.alert', function (event) {
+            var alertEl = event.target && event.target.nodeType === 1 ? event.target : null;
+            if (!alertEl) {
+                return;
+            }
+            if (alertEl.dataset.studyhubAlertCloseStarted === 'true' || !alertEl.isConnected) {
+                event.preventDefault();
+                return;
+            }
+            clearAlertTimer(alertEl);
+            alertEl.dataset.studyhubAlertCloseStarted = 'true';
+            alertEl.dataset.studyhubAlertClosing = 'true';
+        });
+
+        document.addEventListener('closed.bs.alert', function (event) {
+            var alertEl = event.target && event.target.nodeType === 1 ? event.target : null;
+            if (alertEl) {
+                clearAlertTimer(alertEl);
+                alertEl.dataset.studyhubAlertClosed = 'true';
+            }
+        });
+
+        function setupFlashAlerts() {
+            document.querySelectorAll('.flash-container .alert').forEach(function (el) {
+                if (el.dataset.studyhubAlertReady === 'true' || !el.isConnected) {
+                    return;
+                }
+                el.dataset.studyhubAlertReady = 'true';
+                if (window.bootstrap && window.bootstrap.Alert) {
+                    window.bootstrap.Alert.getOrCreateInstance(el);
+                }
+                var timerId = window.setTimeout(function () {
+                    el._studyhubAutoTimer = null;
+                    closeAlertSafely(el);
+                }, 5000);
+                el._studyhubAutoTimer = timerId;
+                alertTimers.push(timerId);
+            });
+        }
+
+        setupFlashAlerts();
+    }
+
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initCookieConsent);
+        document.addEventListener('DOMContentLoaded', function () {
+            initCookieConsent();
+            initFlashAlerts();
+        });
     } else {
         initCookieConsent();
+        initFlashAlerts();
     }
     function activateAvatarFallback(img) {
         if (!img || img.tagName !== 'IMG') {
