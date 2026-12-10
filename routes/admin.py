@@ -25,8 +25,19 @@ from models.admin_session import (
     classify_admin_device,
 )
 from models.user import User
+from models.push_subscription import (
+    AdminNotification,
+    PushOnboardingState,
+    PushSubscription,
+)
 from utils.decorators import _clear_admin_session_keys, admin_required
-from utils.device import sanitize_device_hints
+from utils.device import get_request_device_info, sanitize_device_hints
+from utils.web_push import (
+    get_vapid_public_key,
+    is_web_push_configured,
+    serialize_push_devices,
+    validate_subscription_payload,
+)
 from utils.auth import get_current_admin
 from utils.database import immediate_transaction
 from utils.helpers import (
@@ -1437,3 +1448,171 @@ def _audit_logs_for_target(target_type, target_id, limit=25):
     finally:
         close_cursor(cursor)
         conn.close()
+
+
+@admin_bp.route('/notifications')
+@admin_required
+def admin_notifications_page():
+    """Display the admin in-app notification history page."""
+    admin = get_current_admin()
+    notifications, unread_count = AdminNotification.get_for_admin(
+        session['admin_id'], limit=100
+    )
+    return render_template(
+        'admin/notifications.html',
+        admin=admin,
+        notifications=notifications,
+        unread_count=unread_count,
+    )
+
+
+@admin_bp.route('/api/notifications')
+@admin_required
+def admin_notifications_api():
+    """Background-safe endpoint returning the signed-in admin's notification feed."""
+    notifications, unread_count = AdminNotification.get_for_admin(
+        session['admin_id'], limit=30
+    )
+    response = jsonify({
+        'success': True,
+        'notifications': notifications,
+        'unread_count': unread_count,
+    })
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@admin_bp.route('/api/notifications/<int:notification_id>/read', methods=['POST'])
+@admin_required
+@csrf_protect
+def admin_mark_notification_read(notification_id):
+    marked = AdminNotification.mark_read(session['admin_id'], notification_id)
+    if not marked:
+        return jsonify({'success': False, 'message': 'Notification not found.'}), 404
+    _, unread_count = AdminNotification.get_for_admin(session['admin_id'], limit=1)
+    return jsonify({'success': True, 'unread_count': unread_count})
+
+
+@admin_bp.route('/api/notifications/read-all', methods=['POST'])
+@admin_required
+@csrf_protect
+def admin_mark_all_notifications_read():
+    AdminNotification.mark_all_read(session['admin_id'])
+    return jsonify({'success': True, 'unread_count': 0})
+
+
+@admin_bp.route('/api/push/config')
+@admin_required
+def admin_push_config():
+    """Background-safe push config strictly scoped to the current admin account."""
+    admin_id = int(session['admin_id'])
+    principal_key = f'admin:{admin_id}'
+    devices = PushSubscription.list_for_owner(
+        PushSubscription.TYPE_ADMIN, admin_id=admin_id, active_only=False
+    )
+    is_dismissed, dismissed_until = PushOnboardingState.is_dismissed(principal_key)
+    own_hashes = [
+        row['endpoint_hash'] for row in devices
+        if row.get('is_active') and row.get('endpoint_hash')
+    ]
+    response = jsonify({
+        'success': True,
+        'configured': is_web_push_configured(),
+        'vapid_public_key': get_vapid_public_key(),
+        'principal_type': PushSubscription.TYPE_ADMIN,
+        'principal_key': principal_key,
+        'authenticated': True,
+        'own_endpoint_hashes': own_hashes,
+        'devices': serialize_push_devices(devices),
+        'is_dismissed': is_dismissed,
+        'dismissed_until': dismissed_until,
+    })
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@admin_bp.route('/api/push/subscribe', methods=['POST'])
+@admin_required
+@csrf_protect
+def admin_push_subscribe():
+    """Register or update a Web Push subscription for the signed-in admin."""
+    if not is_web_push_configured():
+        return jsonify({
+            'success': False,
+            'message': 'Web push notifications are not configured yet.',
+        }), 503
+
+    payload = request.get_json(silent=True) or {}
+    sub_data, error = validate_subscription_payload(payload.get('subscription'))
+    if error:
+        return jsonify({'success': False, 'message': error}), 400
+
+    admin_id = int(session['admin_id'])
+    principal_key = f'admin:{admin_id}'
+    hints = sanitize_device_hints(payload.get('device_hints'))
+    device_info = get_request_device_info(
+        request,
+        client_hints=hints or session.get('_device_client_hints'),
+    )
+    device_name = device_info.get('device_name') or 'Unknown Device'
+
+    sub_id = PushSubscription.upsert(
+        PushSubscription.TYPE_ADMIN,
+        sub_data['endpoint'],
+        sub_data['p256dh'],
+        sub_data['auth'],
+        admin_id=admin_id,
+        device_name=device_name,
+        user_agent=request.headers.get('User-Agent', ''),
+    )
+    PushOnboardingState.clear(principal_key)
+    return jsonify({
+        'success': True,
+        'subscription_id': sub_id,
+        'device_name': device_name,
+        'endpoint_hash': PushSubscription.hash_value(sub_data['endpoint']),
+        'message': 'Admin notifications enabled for this device.',
+    })
+
+
+@admin_bp.route('/api/push/unsubscribe', methods=['POST'])
+@admin_required
+@csrf_protect
+def admin_push_unsubscribe():
+    """Disable admin push notifications for the active browser endpoint or account."""
+    payload = request.get_json(silent=True) or {}
+    endpoint = str(payload.get('endpoint') or '').strip() or None
+    changed = PushSubscription.disable_for_owner_endpoint(
+        PushSubscription.TYPE_ADMIN,
+        endpoint=endpoint,
+        admin_id=int(session['admin_id']),
+    )
+    return jsonify({'success': True, 'disabled': changed})
+
+
+@admin_bp.route('/api/push/devices/<int:subscription_id>/remove', methods=['POST'])
+@admin_required
+@csrf_protect
+def admin_push_remove_device(subscription_id):
+    """Remove a specific push device owned by the current admin."""
+    removed = PushSubscription.remove_for_owner(
+        PushSubscription.TYPE_ADMIN,
+        subscription_id,
+        admin_id=int(session['admin_id']),
+    )
+    if not removed:
+        return jsonify({'success': False, 'message': 'Push device not found.'}), 404
+    return jsonify({'success': True, 'message': 'Admin push device removed.'})
+
+
+@admin_bp.route('/api/push/dismiss', methods=['POST'])
+@admin_required
+@csrf_protect
+def admin_push_dismiss():
+    """Snooze the admin push onboarding popup for 7 days for this admin account."""
+    admin_id = int(session['admin_id'])
+    until = PushOnboardingState.dismiss(
+        f'admin:{admin_id}',
+        days=PushOnboardingState.DEFAULT_SNOOZE_DAYS,
+    )
+    return jsonify({'success': True, 'dismissed_until': until})

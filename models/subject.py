@@ -19,6 +19,12 @@ class Subject:
             close_cursor(cursor)
             conn.close()
         cache_invalidate('subjects:', 'materials:', 'homepage:')
+        if subject_id:
+            try:
+                from utils.web_push import notify_subject_published
+                notify_subject_published(subject_id, name, code)
+            except Exception:
+                pass
         return subject_id
 
     @staticmethod
@@ -167,6 +173,9 @@ class Subject:
     def update(subject_id, **kwargs):
         conn = get_connection()
         cursor = None
+        was_active = False
+        existing_name = ''
+        existing_code = ''
         try:
             allowed = ['name', 'code', 'description', 'icon', 'is_active']
             fields = []
@@ -177,14 +186,33 @@ class Subject:
                     values.append(value)
             if not fields:
                 return
-            values.append(subject_id)
             cursor = get_cursor(conn)
+            cursor.execute(
+                "SELECT name, code, is_active FROM subjects WHERE id = ?",
+                (subject_id,),
+            )
+            existing = cursor.fetchone()
+            if existing:
+                was_active = bool(existing.get('is_active'))
+                existing_name = existing.get('name') or ''
+                existing_code = existing.get('code') or ''
+            values.append(subject_id)
             cursor.execute(f"UPDATE subjects SET {', '.join(fields)} WHERE id = ?", values)
             conn.commit()
         finally:
             close_cursor(cursor)
             conn.close()
         cache_invalidate('subjects:', 'materials:', 'homepage:')
+        if not was_active and kwargs.get('is_active'):
+            try:
+                from utils.web_push import notify_subject_published
+                notify_subject_published(
+                    subject_id,
+                    kwargs.get('name') or existing_name,
+                    kwargs.get('code') or existing_code,
+                )
+            except Exception:
+                pass
 
     @staticmethod
     def delete(subject_id):

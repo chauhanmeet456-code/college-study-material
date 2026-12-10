@@ -435,6 +435,11 @@ def google_callback():
                 )
                 flash('Account already exists. Please login instead.', 'warning')
                 return redirect(url_for('auth.login'))
+            try:
+                from utils.web_push import notify_admin_user_registered
+                notify_admin_user_registered(user['id'], user.get('name') or display_name)
+            except Exception:
+                pass
             success_message = 'Account created successfully! Welcome to StudyHub.'
     except Exception as exc:
         sqlstate = getattr(exc, 'sqlstate', None) or 'none'
@@ -1019,7 +1024,12 @@ def register():
                 else:
                     flash('Email already registered.', 'danger')
                     return redirect(url_for('auth.register'))
-            User.create(name, email, password)
+            user_id = User.create(name, email, password)
+            try:
+                from utils.web_push import notify_admin_user_registered
+                notify_admin_user_registered(user_id, name)
+            except Exception:
+                pass
             flash('Registration successful! Please login.', 'success')
             return redirect(url_for('auth.login'))
     return render_template('auth/register.html', current_user=get_current_user())

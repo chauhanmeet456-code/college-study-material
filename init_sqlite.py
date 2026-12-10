@@ -309,6 +309,50 @@ def init_sqlite():
         );
         CREATE INDEX IF NOT EXISTS idx_admin_login_history_admin_login ON admin_login_history(admin_id, login_at DESC);
         CREATE INDEX IF NOT EXISTS idx_admin_login_history_session ON admin_login_history(session_id);
+
+        CREATE TABLE IF NOT EXISTS push_subscriptions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subscriber_type VARCHAR(16) NOT NULL,
+            user_id INTEGER DEFAULT NULL,
+            admin_id INTEGER DEFAULT NULL,
+            guest_token_hash VARCHAR(64) DEFAULT NULL,
+            endpoint TEXT NOT NULL,
+            endpoint_hash VARCHAR(64) NOT NULL,
+            p256dh VARCHAR(255) NOT NULL,
+            auth VARCHAR(255) NOT NULL,
+            device_name VARCHAR(255) DEFAULT 'Unknown Device',
+            user_agent VARCHAR(512) DEFAULT '',
+            is_active INTEGER NOT NULL DEFAULT 1,
+            failure_count INTEGER NOT NULL DEFAULT 0,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            last_used_at DATETIME DEFAULT NULL,
+            UNIQUE(subscriber_type, endpoint_hash),
+            FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_push_subs_user_active ON push_subscriptions(subscriber_type, user_id, is_active);
+        CREATE INDEX IF NOT EXISTS idx_push_subs_admin_active ON push_subscriptions(subscriber_type, admin_id, is_active);
+        CREATE INDEX IF NOT EXISTS idx_push_subs_guest_active ON push_subscriptions(subscriber_type, guest_token_hash, is_active);
+
+        CREATE TABLE IF NOT EXISTS admin_notifications (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            admin_id INTEGER NOT NULL,
+            title VARCHAR(255) NOT NULL,
+            message TEXT NOT NULL,
+            link VARCHAR(500) DEFAULT NULL,
+            dedupe_key VARCHAR(180) DEFAULT NULL,
+            is_read INTEGER NOT NULL DEFAULT 0,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(admin_id) REFERENCES admins(id) ON DELETE CASCADE,
+            UNIQUE(admin_id, dedupe_key)
+        );
+        CREATE INDEX IF NOT EXISTS idx_admin_notifications_admin_read_created ON admin_notifications(admin_id, is_read, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS push_onboarding_state (
+            principal_key VARCHAR(96) PRIMARY KEY,
+            dismissed_until DATETIME DEFAULT NULL,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
         
         CREATE TRIGGER IF NOT EXISTS update_subjects_updated_at
         AFTER UPDATE ON subjects

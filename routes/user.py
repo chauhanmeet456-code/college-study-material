@@ -21,7 +21,7 @@ from models.user import User
 from utils.database import immediate_transaction, is_database_connection_error
 from utils.decorators import user_required
 from utils.auth import get_current_user
-from utils.device import get_request_device_info
+from utils.device import get_request_device_info, sanitize_device_hints
 from utils.helpers import (
     allowed_image_file,
     generate_safe_filename,
@@ -37,7 +37,15 @@ from utils.storage import (
     get_storage,
 )
 from models.notification import Notification
+from models.push_subscription import PushOnboardingState, PushSubscription
+from utils.web_push import (
+    get_vapid_public_key,
+    is_web_push_configured,
+    serialize_push_devices,
+    validate_subscription_payload,
+)
 import os
+import secrets
 import uuid
 
 user_bp = Blueprint('user', __name__)
@@ -546,3 +554,153 @@ def session_status():
         return jsonify({'valid': False, 'reason': 'logged_out'})
 
     return jsonify({'valid': False, 'reason': status or 'unknown'})
+
+
+def _resolve_push_principal(create_guest_token=False):
+    user = get_current_user()
+    if user:
+        return (
+            PushSubscription.TYPE_USER,
+            int(user['id']),
+            None,
+            f"user:{int(user['id'])}",
+        )
+    visitor_token = session.get('push_visitor_id')
+    if not isinstance(visitor_token, str) or not visitor_token.strip():
+        if create_guest_token:
+            visitor_token = secrets.token_urlsafe(24)
+            session['push_visitor_id'] = visitor_token
+        else:
+            visitor_token = None
+    if visitor_token:
+        visitor_hash = PushSubscription.hash_value(visitor_token)[:32]
+        return PushSubscription.TYPE_GUEST, None, visitor_token, f"guest:{visitor_hash}"
+    return PushSubscription.TYPE_GUEST, None, None, 'guest:anonymous'
+
+
+@user_bp.route('/api/push/config')
+def push_config():
+    """Return non-secret VAPID public key and current user/visitor subscription status."""
+    subscriber_type, user_id, guest_token, principal_key = _resolve_push_principal(
+        create_guest_token=False
+    )
+    if subscriber_type == PushSubscription.TYPE_USER:
+        devices = PushSubscription.list_for_owner(
+            PushSubscription.TYPE_USER, user_id=user_id, active_only=False
+        )
+    elif guest_token:
+        devices = PushSubscription.list_for_owner(
+            PushSubscription.TYPE_GUEST, guest_token=guest_token, active_only=True
+        )
+    else:
+        devices = []
+
+    is_dismissed, dismissed_until = PushOnboardingState.is_dismissed(principal_key)
+    own_hashes = [
+        row['endpoint_hash'] for row in devices
+        if row.get('is_active') and row.get('endpoint_hash')
+    ]
+    response = jsonify({
+        'success': True,
+        'configured': is_web_push_configured(),
+        'vapid_public_key': get_vapid_public_key(),
+        'principal_type': subscriber_type,
+        'principal_key': principal_key,
+        'authenticated': subscriber_type == PushSubscription.TYPE_USER,
+        'own_endpoint_hashes': own_hashes,
+        'devices': serialize_push_devices(devices),
+        'is_dismissed': is_dismissed,
+        'dismissed_until': dismissed_until,
+    })
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@user_bp.route('/api/push/subscribe', methods=['POST'])
+@csrf_protect
+def push_subscribe():
+    """Register or update a Web Push subscription for the current user or visitor."""
+    if not is_web_push_configured():
+        return jsonify({
+            'success': False,
+            'message': 'Web push notifications are not configured yet.',
+        }), 503
+
+    payload = request.get_json(silent=True) or {}
+    sub_data, error = validate_subscription_payload(payload.get('subscription'))
+    if error:
+        return jsonify({'success': False, 'message': error}), 400
+
+    subscriber_type, user_id, guest_token, principal_key = _resolve_push_principal(
+        create_guest_token=True
+    )
+    hints = sanitize_device_hints(payload.get('device_hints'))
+    device_info = get_request_device_info(request, client_hints=hints or session.get('_device_client_hints'))
+    device_name = device_info.get('device_name') or 'Unknown Device'
+
+    sub_id = PushSubscription.upsert(
+        subscriber_type,
+        sub_data['endpoint'],
+        sub_data['p256dh'],
+        sub_data['auth'],
+        user_id=user_id,
+        guest_token=guest_token,
+        device_name=device_name,
+        user_agent=request.headers.get('User-Agent', ''),
+    )
+    PushOnboardingState.clear(principal_key)
+    return jsonify({
+        'success': True,
+        'subscription_id': sub_id,
+        'device_name': device_name,
+        'endpoint_hash': PushSubscription.hash_value(sub_data['endpoint']),
+        'message': 'Notifications enabled for this device.',
+    })
+
+
+@user_bp.route('/api/push/unsubscribe', methods=['POST'])
+@csrf_protect
+def push_unsubscribe():
+    """Disable push notifications for this browser endpoint or current user."""
+    payload = request.get_json(silent=True) or {}
+    endpoint = str(payload.get('endpoint') or '').strip() or None
+    subscriber_type, user_id, guest_token, _ = _resolve_push_principal(
+        create_guest_token=False
+    )
+    if subscriber_type == PushSubscription.TYPE_GUEST and (not guest_token or not endpoint):
+        return jsonify({'success': True, 'disabled': 0})
+
+    changed = PushSubscription.disable_for_owner_endpoint(
+        subscriber_type,
+        endpoint=endpoint,
+        user_id=user_id,
+        guest_token=guest_token,
+    )
+    return jsonify({'success': True, 'disabled': changed})
+
+
+@user_bp.route('/api/push/devices/<int:subscription_id>/remove', methods=['POST'])
+@user_required
+@csrf_protect
+def push_remove_device(subscription_id):
+    """Remove a specific push device owned by the logged-in user."""
+    removed = PushSubscription.remove_for_owner(
+        PushSubscription.TYPE_USER,
+        subscription_id,
+        user_id=session['user_id'],
+    )
+    if not removed:
+        return jsonify({'success': False, 'message': 'Push device not found.'}), 404
+    return jsonify({'success': True, 'message': 'Device notification subscription removed.'})
+
+
+@user_bp.route('/api/push/dismiss', methods=['POST'])
+@csrf_protect
+def push_dismiss_onboarding():
+    """Snooze the push notification onboarding popup for 7 days for this principal."""
+    _, _, _, principal_key = _resolve_push_principal(create_guest_token=True)
+    until = PushOnboardingState.dismiss(
+        principal_key,
+        days=PushOnboardingState.DEFAULT_SNOOZE_DAYS,
+    )
+    return jsonify({'success': True, 'dismissed_until': until})

@@ -657,7 +657,14 @@
 </head>
 <body class="{% if request.blueprint != 'admin' %}has-mobile-bottom-nav{% endif %}"
       data-preferences-enabled="{{ 'true' if cookie_preferences and cookie_preferences.preferences else 'false' }}"
-      data-cookie-consent-url="{{ url_for('main.save_cookie_consent') }}">
+      data-cookie-consent-url="{{ url_for('main.save_cookie_consent') }}"
+      data-push-mode="user"
+      data-push-eligible="{{ 'false' if (request.endpoint or '') in ['auth.login', 'auth.register', 'auth.verify_otp', 'auth.forgot_password', 'auth.reset_password', 'main.view_material', 'user.confirm_delete_account'] else 'true' }}"
+      data-push-config-url="{{ url_for('user.push_config') }}"
+      data-push-subscribe-url="{{ url_for('user.push_subscribe') }}"
+      data-push-unsubscribe-url="{{ url_for('user.push_unsubscribe') }}"
+      data-push-dismiss-url="{{ url_for('user.push_dismiss_onboarding') }}"
+      data-push-remove-device-url="{{ url_for('user.push_remove_device', subscription_id=0) }}">
     {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}
             <div class="flash-container">
@@ -872,6 +879,8 @@
     {% endif %}
 
     {% include "partials/cookie_consent.html" %}
+    {% set push_mode = 'user' %}
+    {% include "partials/push_onboarding.html" %}
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
     <script>
@@ -902,6 +911,7 @@
     {% endif %}
     <script src="{{ static_asset_url('js/studyhub.js') }}" defer></script>
     <script src="{{ static_asset_url('js/pwa.js') }}" defer></script>
+    <script src="{{ static_asset_url('js/push-notifications.js') }}" defer></script>
     {% block extra_js %}{% endblock %}
 
     {# Session-revocation popup: shows a modal to a user whose session was

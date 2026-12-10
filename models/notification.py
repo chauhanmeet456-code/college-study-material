@@ -175,13 +175,19 @@ def notify_material_published(material_id):
     if not material:
         return 0
     category = material['category_name']
-    if category.lower() not in ('notes', 'book', 'assignment', 'practical'):
-        return 0
-    label = {'book': 'book', 'assignment': 'assignment'}.get(category.lower(), category.lower())
-    return Notification.create_for_users(
-        'New {} published'.format(label.capitalize()),
-        material['title'],
-        '/material/{}'.format(material_id),
-        dedupe_key='material:{}'.format(material_id),
-        audience='active',
-    )
+    created = 0
+    if category.lower() in ('notes', 'book', 'assignment', 'practical'):
+        label = {'book': 'book', 'assignment': 'assignment'}.get(category.lower(), category.lower())
+        created = Notification.create_for_users(
+            'New {} published'.format(label.capitalize()),
+            material['title'],
+            '/material/{}'.format(material_id),
+            dedupe_key='material:{}'.format(material_id),
+            audience='active',
+        )
+    try:
+        from utils.web_push import notify_material_published_push
+        notify_material_published_push(material_id, material['title'], category)
+    except Exception:
+        pass
+    return created

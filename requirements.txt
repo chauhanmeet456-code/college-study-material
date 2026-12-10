@@ -14,3 +14,4 @@ Werkzeug==3.0.1
 gunicorn==21.2.0
 psycopg[binary]==3.2.13
 boto3==1.38.46
+pywebpush==2.5.0

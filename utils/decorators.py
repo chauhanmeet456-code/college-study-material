@@ -18,6 +18,7 @@ def _wants_json_response():
         request.is_json
         or request.headers.get('Accept') == 'application/json'
         or request.path.startswith('/admin/session/')
+        or request.path.startswith('/admin/api/')
     )
 
 
@@ -37,7 +38,11 @@ def _admin_denied_response(message, reason='unauthenticated', category='warning'
 
 def is_admin_background_request():
     """Return True for polling/background checks that must not extend inactivity."""
-    if request.endpoint == 'admin.admin_session_status':
+    if request.endpoint in (
+        'admin.admin_session_status',
+        'admin.admin_push_config',
+        'admin.admin_notifications_api',
+    ):
         return True
     header = str(request.headers.get('X-Admin-Background', '')).strip().lower()
     return header in ('1', 'true', 'yes')

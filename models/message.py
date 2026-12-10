@@ -118,6 +118,11 @@ class Announcement:
             dedupe_key='announcement:{}'.format(announcement_id),
             audience=audience,
         )
+        try:
+            from utils.web_push import notify_announcement_published_push
+            notify_announcement_published_push(announcement_id, title, link or '/')
+        except Exception:
+            pass
 
     @staticmethod
     def get_all_active(limit=5, conn=None):

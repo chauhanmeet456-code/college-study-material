@@ -217,6 +217,21 @@ def _positive_int(value, default):
     return result if result > 0 else default
 
 
+def normalize_vapid_private_key(value):
+    """Normalize a VAPID private key, converting single-line literal \\n to real newlines."""
+    raw = str(value or '').strip()
+    if (
+        len(raw) >= 2
+        and ((raw[0] == '"' and raw[-1] == '"') or (raw[0] == "'" and raw[-1] == "'"))
+    ):
+        raw = raw[1:-1].strip()
+    if '\\r\\n' in raw or '\\n' in raw:
+        raw = raw.replace('\\r\\n', '\n').replace('\\n', '\n')
+    if '\r\n' in raw:
+        raw = raw.replace('\r\n', '\n')
+    return raw
+
+
 class Config:
     SECRET_KEY = os.getenv('SECRET_KEY') or None
     MYSQL_HOST = os.getenv('DB_HOST', 'localhost')
@@ -377,3 +392,10 @@ class Config:
     NOTIFICATION_RETRY_BASE_SECONDS = int(os.getenv('NOTIFICATION_RETRY_BASE_SECONDS', '60'))
     NOTIFICATION_RETRY_MAX_SECONDS = int(os.getenv('NOTIFICATION_RETRY_MAX_SECONDS', '3600'))
     NOTIFICATION_PROCESSING_LEASE_SECONDS = int(os.getenv('NOTIFICATION_PROCESSING_LEASE_SECONDS', '300'))
+
+    # Web Push Notifications (VAPID via pywebpush — free, no third-party billing)
+    VAPID_PUBLIC_KEY = os.getenv('VAPID_PUBLIC_KEY', '').strip()
+    VAPID_PRIVATE_KEY = normalize_vapid_private_key(os.getenv('VAPID_PRIVATE_KEY', ''))
+    VAPID_CLAIM_EMAIL = os.getenv('VAPID_CLAIM_EMAIL', '').strip()
+    PUSH_TTL_SECONDS = _positive_int(os.getenv('PUSH_TTL_SECONDS', '86400'), 86400)
+    PUSH_RATE_LIMIT_PER_HOUR = _positive_int(os.getenv('PUSH_RATE_LIMIT_PER_HOUR', '30'), 30)

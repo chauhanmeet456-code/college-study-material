@@ -1343,6 +1343,10 @@ def ensure_schema_extensions():
                 if ensure_admin_security_tables(conn, dialect):
                     changed = True
 
+            from models.push_subscription import ensure_push_tables
+            if ensure_push_tables(conn, dialect):
+                changed = True
+
             if changed:
                 conn.commit()
         finally:

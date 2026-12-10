@@ -1,0 +1,61 @@
+{% set is_admin_push = (push_mode|default('user') == 'admin') %}
+<section class="push-onboarding-card p-3 p-sm-4"
+         id="pushOnboardingBanner"
+         role="dialog"
+         aria-modal="false"
+         aria-hidden="true"
+         aria-labelledby="pushOnboardingTitle"
+         aria-describedby="pushOnboardingDesc"
+         hidden>
+  <div class="d-flex align-items-start gap-3">
+    <div class="push-onboarding-icon" aria-hidden="true">
+      <i class="fas fa-bell"></i>
+    </div>
+    <div class="flex-grow-1 min-w-0">
+      <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+        <h2 class="h6 fw-bold font-serif mb-0" id="pushOnboardingTitle">
+          {% if is_admin_push %}
+            Enable Admin Push Alerts
+          {% else %}
+            Stay Updated with StudyHub
+          {% endif %}
+        </h2>
+        <button type="button"
+                class="btn-close btn-sm flex-shrink-0"
+                id="pushOnboardingCloseBtn"
+                aria-label="Close notification prompt"
+                style="font-size:0.72rem;"></button>
+      </div>
+      <p class="small text-secondary mb-2" id="pushOnboardingDesc" style="line-height:1.45;">
+        {% if is_admin_push %}
+          Receive real-time browser notifications whenever important StudyHub admin events occur:
+        {% else %}
+          Turn on free instant notifications so you never miss:
+        {% endif %}
+      </p>
+      <ul class="push-onboarding-topics" aria-label="Notification topics">
+        {% if is_admin_push %}
+          <li><i class="fas fa-user-plus text-primary" aria-hidden="true"></i>New user registrations</li>
+          <li><i class="fas fa-book text-primary" aria-hidden="true"></i>New subjects</li>
+          <li><i class="fas fa-file-alt text-primary" aria-hidden="true"></i>New materials, notes &amp; books</li>
+          <li><i class="fas fa-bullhorn text-primary" aria-hidden="true"></i>Important StudyHub updates</li>
+        {% else %}
+          <li><i class="fas fa-book text-primary" aria-hidden="true"></i>New subjects</li>
+          <li><i class="fas fa-folder-open text-primary" aria-hidden="true"></i>New study materials</li>
+          <li><i class="fas fa-sticky-note text-primary" aria-hidden="true"></i>New notes</li>
+          <li><i class="fas fa-book-open text-primary" aria-hidden="true"></i>New books</li>
+          <li><i class="fas fa-bullhorn text-primary" aria-hidden="true"></i>Important StudyHub updates</li>
+        {% endif %}
+      </ul>
+      <div class="d-flex flex-wrap gap-2">
+        <button type="button" class="btn btn-primary btn-sm px-3" id="pushOnboardingEnableBtn">
+          <i class="fas fa-bell me-1" aria-hidden="true"></i>Enable Notifications
+        </button>
+        <button type="button" class="btn btn-outline-secondary btn-sm px-3" id="pushOnboardingLaterBtn">
+          Maybe Later
+        </button>
+      </div>
+      <p class="small mt-2 mb-0" id="pushOnboardingStatus" role="status" aria-live="polite"></p>
+    </div>
+  </div>
+</section>

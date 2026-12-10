@@ -88,7 +88,7 @@
     </div>
 
     <!-- Change Password Card -->
-    <div class="card">
+    <div class="card mb-4">
       <div class="card-header py-3">
         <span class="fw-semibold text-secondary small text-uppercase" style="letter-spacing:0.04em;">Security &amp; Key Rotation</span>
       </div>
@@ -115,6 +115,9 @@
         </form>
       </div>
     </div>
+
+    {% set push_card_title = 'Admin Web Push Notifications & Devices' %}
+    {% include "partials/push_settings_card.html" %}
   </div>
 </div>
 {% endblock %}
