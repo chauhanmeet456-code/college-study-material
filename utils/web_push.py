@@ -10,7 +10,11 @@ import time
 from urllib.parse import urlsplit
 
 from config import Config, normalize_vapid_private_key
-from models.push_subscription import AdminNotification, PushSubscription
+from models.push_subscription import (
+    AdminNotification,
+    AdminPushPreference,
+    PushSubscription,
+)
 
 _push_logger = logging.getLogger('studyhub.webpush')
 
@@ -20,6 +24,7 @@ _CTRL_CHAR_RE = re.compile(r'[\x00-\x1f\x7f]')
 _RATE_LOCK = threading.Lock()
 _SENT_EVENTS_BY_SCOPE = {}
 _DEDUPE_CACHE = {}
+_LOGIN_COOLDOWN_BY_USER = {}
 _DEDUPE_TTL_SECONDS = 3600.0
 _MAX_PAYLOAD_BYTES = 3500
 
@@ -181,10 +186,11 @@ def build_push_payload(title, body, url='/', tag=None, icon=None, extra_data=Non
 
 
 def reset_rate_limiter():
-    """Clear in-memory push rate-limit and dedupe state (intended for tests)."""
+    """Clear in-memory push rate-limit, login cooldown, and dedupe state (for tests)."""
     with _RATE_LOCK:
         _SENT_EVENTS_BY_SCOPE.clear()
         _DEDUPE_CACHE.clear()
+        _LOGIN_COOLDOWN_BY_USER.clear()
 
 
 def _allow_dispatch(scope_key, dedupe_key=None):
@@ -231,6 +237,7 @@ def send_push_to_subscribers(
     tag=None,
     dedupe_key=None,
     scope_key='user',
+    admin_event_type=None,
 ):
     """Send a Web Push notification to all active subscribers in subscriber_types.
 
@@ -260,6 +267,16 @@ def send_push_to_subscribers(
         _push_logger.warning('Failed to load push subscriptions (%s).', type(exc).__name__)
         summary['skipped'] = 'db_error'
         return summary
+
+    pref_field = AdminPushPreference.EVENT_FIELD_MAP.get(admin_event_type) if admin_event_type else None
+    if pref_field and targets:
+        admin_ids = [t.get('admin_id') for t in targets if t.get('subscriber_type') == PushSubscription.TYPE_ADMIN]
+        pref_map = AdminPushPreference.get_map_for_admins(admin_ids)
+        targets = [
+            t for t in targets
+            if t.get('subscriber_type') != PushSubscription.TYPE_ADMIN
+            or pref_map.get(int(t.get('admin_id') or 0), {}).get(pref_field, True)
+        ]
 
     if not targets:
         summary['skipped'] = 'no_targets'
@@ -383,6 +400,7 @@ def notify_subject_published(subject_id, subject_name, subject_code=''):
         tag=f'admin-subject-{int(subject_id)}',
         dedupe_key=f'push:admin:subject:{int(subject_id)}',
         scope_key='admin',
+        admin_event_type='content',
     )
     return user_result
 
@@ -430,6 +448,7 @@ def notify_material_published_push(material_id, title, category_name=''):
         tag=f'admin-material-{int(material_id)}',
         dedupe_key=f'push:admin:material:{int(material_id)}',
         scope_key='admin',
+        admin_event_type='content',
     )
     return user_result
 
@@ -472,4 +491,152 @@ def notify_admin_user_registered(user_id, name):
         tag=f'admin-user-{int(user_id)}',
         dedupe_key=f'push:admin:user_registered:{int(user_id)}',
         scope_key='admin',
+        admin_event_type='registration',
+    )
+
+
+def notify_admin_user_login(
+    user_id,
+    name,
+    *,
+    session_id=None,
+    login_method='password_otp',
+    device_name='Unknown Device',
+):
+    """Notify subscribed admins of a successful student login without exposing secrets."""
+    uid = int(user_id)
+    now = time.monotonic()
+    cooldown = max(
+        0,
+        int(getattr(Config, 'ADMIN_LOGIN_PUSH_COOLDOWN_SECONDS', 60) or 60),
+    )
+    with _RATE_LOCK:
+        last_ts = _LOGIN_COOLDOWN_BY_USER.get(uid)
+        if last_ts is not None and cooldown > 0 and (now - last_ts) < cooldown:
+            return {'sent': 0, 'failed': 0, 'removed': 0, 'skipped': 'login_cooldown'}
+        _LOGIN_COOLDOWN_BY_USER[uid] = now
+        if len(_LOGIN_COOLDOWN_BY_USER) > 2048:
+            cutoff = now - max(60, cooldown)
+            for k in [k for k, ts in _LOGIN_COOLDOWN_BY_USER.items() if ts < cutoff]:
+                _LOGIN_COOLDOWN_BY_USER.pop(k, None)
+
+    clean_name = _clean_text(name, 80) or 'A student'
+    method_label = 'Google Sign-In' if login_method == 'google' else 'OTP Verified'
+    clean_device = _clean_text(device_name, 80) or 'Web Browser'
+    title = 'Student Signed In'
+    body = f'{clean_name} signed in ({method_label} - {clean_device}).'
+    dedupe = (
+        f'admin:user_login:{uid}:{int(session_id)}'
+        if session_id else f'admin:user_login:{uid}:{int(now)}'
+    )
+
+    try:
+        AdminNotification.create_for_all_admins(
+            title,
+            body,
+            link='/admin/user-security',
+            dedupe_key=dedupe,
+        )
+    except Exception as exc:
+        _push_logger.warning('Admin in-app login notification failed (%s).', type(exc).__name__)
+
+    return send_push_to_subscribers(
+        [PushSubscription.TYPE_ADMIN],
+        title,
+        body,
+        url='/admin/user-security',
+        tag=f'admin-login-{uid}',
+        dedupe_key=f'push:{dedupe}',
+        scope_key='admin',
+        admin_event_type='user_login',
+    )
+
+
+def notify_admin_new_message(message_id, sender_name, subject):
+    """Notify subscribed admins when a visitor submits a contact message."""
+    mid = int(message_id)
+    clean_sender = _clean_text(sender_name, 70) or 'Visitor'
+    clean_subject = _clean_text(subject, 120) or 'New contact inquiry'
+    title = 'New Contact Message'
+    body = f'{clean_sender}: {clean_subject}'
+    link = f'/admin/messages/{mid}'
+
+    try:
+        AdminNotification.create_for_all_admins(
+            title,
+            body,
+            link=link,
+            dedupe_key=f'admin:contact_message:{mid}',
+        )
+    except Exception as exc:
+        _push_logger.warning('Admin in-app contact message notification failed (%s).', type(exc).__name__)
+
+    return send_push_to_subscribers(
+        [PushSubscription.TYPE_ADMIN],
+        title,
+        body,
+        url=link,
+        tag=f'admin-message-{mid}',
+        dedupe_key=f'push:admin:contact_message:{mid}',
+        scope_key='admin',
+        admin_event_type='message',
+    )
+
+
+def notify_admin_b2_cleanup_failure(job_id, object_key, attempt, retryable=True):
+    """Alert subscribed admins when a B2 deletion repeatedly fails and needs attention."""
+    jid = int(job_id)
+    att = int(attempt)
+    title = 'B2 Storage Cleanup Failure'
+    state_note = 'Automatic retry scheduled.' if retryable else 'Maximum retries reached; manual retry needed.'
+    body = f'Cloud file cleanup failed (attempt {att}). {state_note}'
+    dedupe = f'admin:b2_failure:{jid}:{att}'
+
+    try:
+        AdminNotification.create_for_all_admins(
+            title,
+            body,
+            link='/admin/subjects',
+            dedupe_key=dedupe,
+        )
+    except Exception as exc:
+        _push_logger.warning('Admin in-app B2 failure notification failed (%s).', type(exc).__name__)
+
+    return send_push_to_subscribers(
+        [PushSubscription.TYPE_ADMIN],
+        title,
+        body,
+        url='/admin/subjects',
+        tag=f'admin-b2-failure-{jid}',
+        dedupe_key=f'push:{dedupe}',
+        scope_key='admin',
+        admin_event_type='b2_failure',
+    )
+
+
+def notify_admin_b2_cleanup_success(deleted_count):
+    """Notify subscribed admins when queued B2 deletion retries succeed."""
+    count = max(1, int(deleted_count))
+    title = 'B2 Storage Cleanup Completed'
+    body = f'{count} queued cloud file deletion(s) completed cleanly.'
+
+    try:
+        AdminNotification.create_for_all_admins(
+            title,
+            body,
+            link='/admin/subjects',
+            dedupe_key=None,
+        )
+    except Exception as exc:
+        _push_logger.warning('Admin in-app B2 cleanup success notification failed (%s).', type(exc).__name__)
+
+    return send_push_to_subscribers(
+        [PushSubscription.TYPE_ADMIN],
+        title,
+        body,
+        url='/admin/subjects',
+        tag='admin-b2-cleanup-success',
+        dedupe_key=None,
+        scope_key='admin',
+        admin_event_type='b2_success',
     )

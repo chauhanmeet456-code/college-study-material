@@ -182,6 +182,43 @@ def ensure_push_tables(conn, dialect):
             )
         changed = True
 
+    if _has_table(conn, 'admins') and not _has_table(conn, 'admin_push_preferences'):
+        if dialect == 'sqlite':
+            conn.execute(
+                "CREATE TABLE admin_push_preferences ("
+                "admin_id INTEGER PRIMARY KEY, "
+                "notify_registrations INTEGER NOT NULL DEFAULT 1, "
+                "notify_user_logins INTEGER NOT NULL DEFAULT 1, "
+                "notify_messages INTEGER NOT NULL DEFAULT 1, "
+                "notify_b2_cleanup INTEGER NOT NULL DEFAULT 1, "
+                "notify_content_updates INTEGER NOT NULL DEFAULT 1, "
+                "updated_at DATETIME DEFAULT CURRENT_TIMESTAMP, "
+                "FOREIGN KEY(admin_id) REFERENCES admins(id) ON DELETE CASCADE)"
+            )
+        elif dialect == 'postgres':
+            conn.execute(
+                "CREATE TABLE admin_push_preferences ("
+                "admin_id INTEGER PRIMARY KEY REFERENCES admins(id) ON DELETE CASCADE, "
+                "notify_registrations INTEGER NOT NULL DEFAULT 1, "
+                "notify_user_logins INTEGER NOT NULL DEFAULT 1, "
+                "notify_messages INTEGER NOT NULL DEFAULT 1, "
+                "notify_b2_cleanup INTEGER NOT NULL DEFAULT 1, "
+                "notify_content_updates INTEGER NOT NULL DEFAULT 1, "
+                "updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"
+            )
+        else:
+            conn.execute(
+                "CREATE TABLE admin_push_preferences ("
+                "admin_id BIGINT PRIMARY KEY, "
+                "notify_registrations TINYINT NOT NULL DEFAULT 1, "
+                "notify_user_logins TINYINT NOT NULL DEFAULT 1, "
+                "notify_messages TINYINT NOT NULL DEFAULT 1, "
+                "notify_b2_cleanup TINYINT NOT NULL DEFAULT 1, "
+                "notify_content_updates TINYINT NOT NULL DEFAULT 1, "
+                "updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"
+            )
+        changed = True
+
     return changed
 
 
@@ -787,6 +824,171 @@ class PushOnboardingState:
                 (str(principal_key)[:96],),
             )
             conn.commit()
+        finally:
+            close_cursor(cursor)
+            conn.close()
+
+
+class AdminPushPreference:
+    """Per-admin Web Push notification category preferences."""
+
+    FIELDS = (
+        'notify_registrations',
+        'notify_user_logins',
+        'notify_messages',
+        'notify_b2_cleanup',
+        'notify_content_updates',
+    )
+    EVENT_FIELD_MAP = {
+        'registration': 'notify_registrations',
+        'user_login': 'notify_user_logins',
+        'message': 'notify_messages',
+        'b2_failure': 'notify_b2_cleanup',
+        'b2_success': 'notify_b2_cleanup',
+        'content': 'notify_content_updates',
+    }
+
+    @classmethod
+    def defaults(cls):
+        return {field: True for field in cls.FIELDS}
+
+    @classmethod
+    def get_for_admin(cls, admin_id):
+        if not admin_id:
+            return cls.defaults()
+        conn = get_connection()
+        cursor = None
+        try:
+            if ensure_push_tables(conn, _dialect_name()):
+                conn.commit()
+            if not _has_table(conn, 'admin_push_preferences'):
+                return cls.defaults()
+            cursor = get_cursor(conn)
+            cursor.execute(
+                "SELECT notify_registrations, notify_user_logins, notify_messages, "
+                "notify_b2_cleanup, notify_content_updates "
+                "FROM admin_push_preferences WHERE admin_id = ?",
+                (int(admin_id),),
+            )
+            row = cursor.fetchone()
+            if not row:
+                return cls.defaults()
+            return {field: bool(row.get(field, 1)) for field in cls.FIELDS}
+        except Exception:
+            return cls.defaults()
+        finally:
+            close_cursor(cursor)
+            conn.close()
+
+    @classmethod
+    def update_for_admin(cls, admin_id, values):
+        prefs = cls.defaults()
+        if isinstance(values, dict):
+            for field in cls.FIELDS:
+                if field in values:
+                    prefs[field] = bool(values[field])
+        now = datetime.now()
+        conn = get_connection()
+        cursor = None
+        try:
+            if ensure_push_tables(conn, _dialect_name()):
+                conn.commit()
+            if not _has_table(conn, 'admin_push_preferences'):
+                return prefs
+            cursor = get_cursor(conn)
+            dialect = _dialect_name()
+            if dialect == 'postgres':
+                cursor.execute(
+                    "INSERT INTO admin_push_preferences "
+                    "(admin_id, notify_registrations, notify_user_logins, "
+                    "notify_messages, notify_b2_cleanup, notify_content_updates, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT (admin_id) DO UPDATE SET "
+                    "notify_registrations = EXCLUDED.notify_registrations, "
+                    "notify_user_logins = EXCLUDED.notify_user_logins, "
+                    "notify_messages = EXCLUDED.notify_messages, "
+                    "notify_b2_cleanup = EXCLUDED.notify_b2_cleanup, "
+                    "notify_content_updates = EXCLUDED.notify_content_updates, "
+                    "updated_at = EXCLUDED.updated_at",
+                    (
+                        int(admin_id),
+                        int(prefs['notify_registrations']),
+                        int(prefs['notify_user_logins']),
+                        int(prefs['notify_messages']),
+                        int(prefs['notify_b2_cleanup']),
+                        int(prefs['notify_content_updates']),
+                        now,
+                    ),
+                )
+            else:
+                cursor.execute(
+                    "SELECT 1 FROM admin_push_preferences WHERE admin_id = ?",
+                    (int(admin_id),),
+                )
+                if cursor.fetchone():
+                    cursor.execute(
+                        "UPDATE admin_push_preferences SET "
+                        "notify_registrations = ?, notify_user_logins = ?, "
+                        "notify_messages = ?, notify_b2_cleanup = ?, "
+                        "notify_content_updates = ?, updated_at = ? "
+                        "WHERE admin_id = ?",
+                        (
+                            int(prefs['notify_registrations']),
+                            int(prefs['notify_user_logins']),
+                            int(prefs['notify_messages']),
+                            int(prefs['notify_b2_cleanup']),
+                            int(prefs['notify_content_updates']),
+                            now,
+                            int(admin_id),
+                        ),
+                    )
+                else:
+                    cursor.execute(
+                        "INSERT INTO admin_push_preferences "
+                        "(admin_id, notify_registrations, notify_user_logins, "
+                        "notify_messages, notify_b2_cleanup, notify_content_updates, updated_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (
+                            int(admin_id),
+                            int(prefs['notify_registrations']),
+                            int(prefs['notify_user_logins']),
+                            int(prefs['notify_messages']),
+                            int(prefs['notify_b2_cleanup']),
+                            int(prefs['notify_content_updates']),
+                            now,
+                        ),
+                    )
+            conn.commit()
+            return prefs
+        finally:
+            close_cursor(cursor)
+            conn.close()
+
+    @classmethod
+    def get_map_for_admins(cls, admin_ids):
+        clean_ids = sorted({int(aid) for aid in (admin_ids or []) if aid})
+        if not clean_ids:
+            return {}
+        conn = get_readonly_connection()
+        cursor = None
+        try:
+            if not _has_table(conn, 'admin_push_preferences'):
+                return {aid: cls.defaults() for aid in clean_ids}
+            placeholders = ', '.join('?' for _ in clean_ids)
+            cursor = get_cursor(conn)
+            cursor.execute(
+                f"SELECT admin_id, notify_registrations, notify_user_logins, "
+                f"notify_messages, notify_b2_cleanup, notify_content_updates "
+                f"FROM admin_push_preferences WHERE admin_id IN ({placeholders})",
+                clean_ids,
+            )
+            result = {aid: cls.defaults() for aid in clean_ids}
+            for row in cursor.fetchall():
+                aid = int(row['admin_id'])
+                result[aid] = {field: bool(row.get(field, 1)) for field in cls.FIELDS}
+            return result
+        except Exception:
+            return {aid: cls.defaults() for aid in clean_ids}
         finally:
             close_cursor(cursor)
             conn.close()

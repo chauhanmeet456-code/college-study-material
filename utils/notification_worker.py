@@ -36,6 +36,7 @@ import time
 import threading
 
 from config import Config
+from models.storage_deletion import StorageDeletionQueue
 from utils import notifications as notif_mod
 from utils.database import (
     _has_table,
@@ -43,6 +44,7 @@ from utils.database import (
     get_connection,
     is_database_unavailable_error,
 )
+from utils.storage import get_storage
 
 log = logging.getLogger('studyhub.notification_worker')
 
@@ -83,15 +85,21 @@ def run_worker(poll_interval=None, max_attempts=None, once=False):
         max_attempts = Config.NOTIFICATION_WORKER_MAX_ATTEMPTS
     max_attempts = max(1, int(max_attempts))
 
+    queue_schema_available = True
+    storage_schema_available = True
+    has_real_conn = False
     if Config.RUN_SCHEMA_EXTENSIONS:
         if not ensure_schema_extensions():
             log.error('Notification queue schema is unavailable; worker will exit.')
             return (0, 0)
+        has_real_conn = True
     else:
         conn = None
         try:
             conn = get_connection()
             queue_schema_available = _has_table(conn, 'pending_notifications')
+            storage_schema_available = _has_table(conn, 'pending_storage_deletions')
+            has_real_conn = hasattr(conn, 'cursor')
         except Exception as exc:
             if not is_database_unavailable_error(exc):
                 raise
@@ -104,16 +112,16 @@ def run_worker(poll_interval=None, max_attempts=None, once=False):
             if conn is not None:
                 conn.close()
 
-        if not queue_schema_available:
+        if not (queue_schema_available or storage_schema_available):
             log.error(
                 'Notification queue schema is unavailable; startup schema '
                 'extensions are disabled.'
             )
             return (0, 0)
 
-    # If Gmail API is not configured, there is no point sleeping in a tight loop.
-    # Log once and exit the worker so the operator knows to configure mail.
-    if not notif_mod.OTPManager.is_configured():
+    mail_configured = notif_mod.OTPManager.is_configured()
+    b2_configured = get_storage().is_configured
+    if not mail_configured and not (b2_configured and storage_schema_available and has_real_conn):
         log.warning(
             'Gmail API is not configured (GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET / '
             'GMAIL_REFRESH_TOKEN / GMAIL_SENDER_EMAIL missing). '
@@ -131,12 +139,23 @@ def run_worker(poll_interval=None, max_attempts=None, once=False):
     sent = 0
     while not _shutdown:
         try:
-            processed, sent = notif_mod.NotificationService.process_pending(
-                limit=100,
-                max_attempts=max_attempts,
-            )
-            if processed:
-                log.info('Worker sweep: processed=%d, sent=%d', processed, sent)
+            if mail_configured and queue_schema_available:
+                processed, sent = notif_mod.NotificationService.process_pending(
+                    limit=100,
+                    max_attempts=max_attempts,
+                )
+                if processed:
+                    log.info('Worker sweep: processed=%d, sent=%d', processed, sent)
+            if storage_schema_available and has_real_conn:
+                b2_summary = StorageDeletionQueue.process_pending(limit=50)
+                if b2_summary.get('processed'):
+                    log.info(
+                        'Storage cleanup sweep: processed=%d deleted=%d failed=%d exhausted=%d',
+                        b2_summary['processed'],
+                        b2_summary['deleted'],
+                        b2_summary['failed'],
+                        b2_summary['exhausted'],
+                    )
         except Exception as exc:
             # A single failed sweep must not kill the worker.
             log.error('Worker sweep encountered an error (%s); continuing.', type(exc).__name__)

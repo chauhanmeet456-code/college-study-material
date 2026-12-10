@@ -27,8 +27,14 @@ from models.admin_session import (
 from models.user import User
 from models.push_subscription import (
     AdminNotification,
+    AdminPushPreference,
     PushOnboardingState,
     PushSubscription,
+)
+from models.storage_deletion import (
+    StorageDeletionQueue,
+    filter_unreferenced_b2_items,
+    find_referenced_paths,
 )
 from utils.decorators import _clear_admin_session_keys, admin_required
 from utils.device import get_request_device_info, sanitize_device_hints
@@ -99,6 +105,14 @@ def _delete_b2_file_if_unreferenced(file_path):
         return None
     except Exception as exc:
         logger.exception('Could not clean up unreferenced B2 object %s.', key)
+        if key and key != file_path:
+            try:
+                with immediate_transaction() as enqueue_conn:
+                    StorageDeletionQueue.enqueue_items(
+                        enqueue_conn, [(key, file_path)], source_type='material'
+                    )
+            except Exception:
+                pass
         return str(exc)
     finally:
         close_cursor(cursor)
@@ -532,8 +546,10 @@ def subjects_list():
     status = request.args.get('status', 'all')
     page = positive_query_int('page')
     subjects, total = Subject.get_all_admin(search=search, status=status, page=page, per_page=10)
+    storage_cleanup = StorageDeletionQueue.get_status_summary(limit=15)
     return render_template('admin/subjects.html', subjects=subjects, total=total, page=page,
-                           search=search, status=status, admin=get_current_admin())
+                           search=search, status=status, storage_cleanup=storage_cleanup,
+                           admin=get_current_admin())
 
 @admin_bp.route('/subjects/add', methods=['GET', 'POST'])
 @admin_required
@@ -578,36 +594,129 @@ def edit_subject(subject_id):
 @admin_required
 @csrf_protect
 def delete_subject(subject_id):
-    conn = None
-    cursor = None
+    from utils.cache import cache_invalidate
+
     materials = []
-    try:
-        conn = get_connection()
+    eligible_b2 = []
+    invalid_b2_errors = []
+    local_unreferenced = []
+    queued_keys = []
+    found_subject = False
+
+    with immediate_transaction() as conn:
         cursor = get_cursor(conn)
-        cursor.execute(
-            'SELECT id, file_path, file_name FROM materials WHERE subject_id = ?',
-            (subject_id,),
+        try:
+            cursor.execute('SELECT id FROM subjects WHERE id = ?', (subject_id,))
+            found_subject = cursor.fetchone() is not None
+            if found_subject:
+                cursor.execute(
+                    'SELECT id, file_path, file_name FROM materials WHERE subject_id = ?',
+                    (subject_id,),
+                )
+                materials = [dict(row) for row in cursor.fetchall()]
+
+                # Delete dependents explicitly so non-cascade engines behave cleanly too.
+                cursor.execute(
+                    'DELETE FROM favorites WHERE material_id IN '
+                    '(SELECT id FROM materials WHERE subject_id = ?)',
+                    (subject_id,),
+                )
+                cursor.execute('DELETE FROM materials WHERE subject_id = ?', (subject_id,))
+                cursor.execute('DELETE FROM subjects WHERE id = ?', (subject_id,))
+
+                candidate_paths = [m.get('file_path') for m in materials if m.get('file_path')]
+                eligible_b2, invalid_b2_errors = filter_unreferenced_b2_items(conn, candidate_paths)
+                if eligible_b2:
+                    queued_keys = StorageDeletionQueue.enqueue_items(
+                        conn,
+                        eligible_b2,
+                        source_type='subject',
+                        source_id=subject_id,
+                    )
+
+                local_candidates = [
+                    m for m in materials
+                    if not (isinstance(m.get('file_path'), str) and m['file_path'].startswith(B2_PATH_PREFIX))
+                ]
+                still_used_local = find_referenced_paths(
+                    conn, [m.get('file_path') for m in local_candidates if m.get('file_path')]
+                )
+                local_unreferenced = [
+                    m for m in local_candidates if m.get('file_path') not in still_used_local
+                ]
+        finally:
+            close_cursor(cursor)
+
+    if not found_subject:
+        flash('Subject not found.', 'warning')
+        return redirect(url_for('admin.subjects_list'))
+
+    cache_invalidate('subjects:', 'materials:', 'homepage:')
+
+    local_errors = []
+    for material in local_unreferenced:
+        try:
+            from routes.main import resolve_material_disk_path
+            disk_path, _ = resolve_material_disk_path(material)
+            if disk_path and os.path.isfile(disk_path):
+                os.remove(disk_path)
+        except Exception as exc:
+            logger.exception('Could not remove legacy local material file %s.', material.get('id'))
+            local_errors.append(str(exc))
+
+    b2_summary = {'failed': 0, 'exhausted': 0}
+    if queued_keys:
+        b2_summary = StorageDeletionQueue.process_pending(
+            limit=max(len(queued_keys), 25),
+            object_keys=queued_keys,
         )
-        materials = cursor.fetchall()
-    finally:
-        close_cursor(cursor)
-        if conn:
-            conn.close()
-    Subject.delete(subject_id)
-    cleanup_errors = []
-    for material in materials:
-        error = _cleanup_deleted_material_file(material)
-        if error:
-            cleanup_errors.append(error)
-    if cleanup_errors:
+
+    has_cleanup_failures = bool(
+        invalid_b2_errors
+        or local_errors
+        or b2_summary.get('failed')
+        or b2_summary.get('exhausted')
+    )
+    if has_cleanup_failures:
         flash(
-            'Subject deleted, but some cloud files could not be cleaned up. '
-            'Check the application logs.',
+            'Subject deleted, but some cloud files are pending automatic retry cleanup. '
+            'Check Pending Cloud Cleanups or application logs.',
             'warning',
         )
     else:
         flash('Subject deleted successfully!', 'success')
     return redirect(url_for('admin.subjects_list'))
+
+
+@admin_bp.route('/storage-cleanup/retry', methods=['POST'])
+@admin_required
+@csrf_protect
+def admin_retry_storage_cleanup():
+    """Allow an admin to immediately trigger B2 cleanup retries for queued items."""
+    StorageDeletionQueue.reset_for_manual_retry()
+    summary = StorageDeletionQueue.process_pending(limit=100, force_due=True)
+    if summary['failed'] or summary['exhausted']:
+        flash(
+            'Deleted {} file(s); {} still failed and remain queued for retry.'.format(
+                summary['deleted'],
+                summary['failed'] + summary['exhausted'],
+            ),
+            'warning',
+        )
+    elif summary['deleted'] or summary['skipped_referenced']:
+        flash(
+            'Cloud storage cleanup completed ({} object(s) removed).'.format(
+                summary['deleted']
+            ),
+            'success',
+        )
+    else:
+        flash('No pending cloud storage cleanup jobs found.', 'info')
+    next_target = safe_redirect_target(
+        request.form.get('next'),
+        url_for('admin.subjects_list'),
+    )
+    return redirect(next_target)
 
 @admin_bp.route('/materials')
 @admin_required
@@ -1458,11 +1567,13 @@ def admin_notifications_page():
     notifications, unread_count = AdminNotification.get_for_admin(
         session['admin_id'], limit=100
     )
+    storage_cleanup = StorageDeletionQueue.get_status_summary(limit=20)
     return render_template(
         'admin/notifications.html',
         admin=admin,
         notifications=notifications,
         unread_count=unread_count,
+        storage_cleanup=storage_cleanup,
     )
 
 
@@ -1524,11 +1635,29 @@ def admin_push_config():
         'authenticated': True,
         'own_endpoint_hashes': own_hashes,
         'devices': serialize_push_devices(devices),
+        'preferences': AdminPushPreference.get_for_admin(admin_id),
         'is_dismissed': is_dismissed,
         'dismissed_until': dismissed_until,
     })
     response.headers['Cache-Control'] = 'no-store'
     return response
+
+
+@admin_bp.route('/api/push/preferences', methods=['POST'])
+@admin_required
+@csrf_protect
+def admin_push_preferences():
+    """Update Web Push notification category preferences for the current admin."""
+    payload = request.get_json(silent=True) or {}
+    updated = AdminPushPreference.update_for_admin(
+        int(session['admin_id']),
+        payload.get('preferences') if isinstance(payload.get('preferences'), dict) else payload,
+    )
+    return jsonify({
+        'success': True,
+        'preferences': updated,
+        'message': 'Notification preferences saved.',
+    })
 
 
 @admin_bp.route('/api/push/subscribe', methods=['POST'])

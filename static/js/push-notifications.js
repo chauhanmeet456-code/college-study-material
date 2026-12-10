@@ -218,6 +218,7 @@
         var unsubscribeUrl = readJsonAttr(ctxEl, 'pushUnsubscribeUrl');
         var dismissUrl = readJsonAttr(ctxEl, 'pushDismissUrl');
         var removeDeviceUrlTpl = readJsonAttr(ctxEl, 'pushRemoveDeviceUrl');
+        var preferencesUrl = readJsonAttr(ctxEl, 'pushPreferencesUrl');
         var pushEligible = readJsonAttr(ctxEl, 'pushEligible') === 'true';
 
         if (!configUrl) return;
@@ -409,6 +410,15 @@
                             devicesList.appendChild(row);
                         });
                     }
+                }
+
+                if (config && config.preferences) {
+                    panel.querySelectorAll('[data-push-pref]').forEach(function (checkbox) {
+                        var field = checkbox.dataset.pushPref;
+                        if (Object.prototype.hasOwnProperty.call(config.preferences, field)) {
+                            checkbox.checked = Boolean(config.preferences[field]);
+                        }
+                    });
                 }
             });
         }
@@ -654,6 +664,42 @@
             if (disBtn) {
                 disBtn.addEventListener('click', function () {
                     handleDisableClick(panelFeedback);
+                });
+            }
+            var savePrefsBtn = panel.querySelector('[data-push-save-prefs-btn]');
+            var prefsStatus = panel.querySelector('[data-push-prefs-status]');
+            if (savePrefsBtn && preferencesUrl) {
+                savePrefsBtn.addEventListener('click', function () {
+                    var prefsPayload = {};
+                    panel.querySelectorAll('[data-push-pref]').forEach(function (checkbox) {
+                        prefsPayload[checkbox.dataset.pushPref] = Boolean(checkbox.checked);
+                    });
+                    if (prefsStatus) {
+                        prefsStatus.textContent = 'Saving...';
+                        prefsStatus.className = 'small text-secondary';
+                    }
+                    fetch(preferencesUrl, {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: requestHeaders(false, true),
+                        body: JSON.stringify({ preferences: prefsPayload })
+                    })
+                    .then(function (resp) { return resp.json().then(function (d) { return { ok: resp.ok, data: d }; }); })
+                    .then(function (res) {
+                        if (!res.ok || !res.data.success) {
+                            throw new Error((res.data && res.data.message) || 'Could not save preferences.');
+                        }
+                        if (prefsStatus) {
+                            prefsStatus.textContent = res.data.message || 'Preferences saved.';
+                            prefsStatus.className = 'small text-success';
+                        }
+                    })
+                    .catch(function (err) {
+                        if (prefsStatus) {
+                            prefsStatus.textContent = (err && err.message) || 'Save failed.';
+                            prefsStatus.className = 'small text-danger';
+                        }
+                    });
                 });
             }
         });

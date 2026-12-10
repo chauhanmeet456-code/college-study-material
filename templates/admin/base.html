@@ -60,6 +60,7 @@
         data-push-unsubscribe-url="{{ url_for('admin.admin_push_unsubscribe') }}"
         data-push-dismiss-url="{{ url_for('admin.admin_push_dismiss') }}"
         data-push-remove-device-url="{{ url_for('admin.admin_push_remove_device', subscription_id=0) }}"
+        data-push-preferences-url="{{ url_for('admin.admin_push_preferences') }}"
         data-admin-notifications-url="{{ url_for('admin.admin_notifications_api') }}"
         {% endif %}>
     {% with messages = get_flashed_messages(with_categories=true) %}

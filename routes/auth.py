@@ -997,6 +997,18 @@ def _complete_login(user, login_method='password_otp', success_message='Login su
     except Exception:
         pass
 
+    try:
+        from utils.web_push import notify_admin_user_login
+        notify_admin_user_login(
+            user['id'],
+            user.get('name'),
+            session_id=session_row_id,
+            login_method=login_method,
+            device_name=device_name,
+        )
+    except Exception:
+        pass
+
     _log_auth('login_success', user_id=user['id'], redirect_to='main.index')
     flash(success_message, 'success')
     return redirect(url_for('main.index'))

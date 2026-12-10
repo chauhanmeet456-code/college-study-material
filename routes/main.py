@@ -1314,6 +1314,11 @@ def contact():
             flash('All fields are required.', 'danger')
         else:
             from models.message import ContactMessage
-            ContactMessage.create(name, email, subject, message)
+            message_id = ContactMessage.create(name, email, subject, message)
+            try:
+                from utils.web_push import notify_admin_new_message
+                notify_admin_new_message(message_id, name, subject)
+            except Exception:
+                pass
             flash('Message sent successfully! We will get back to you soon.', 'success')
     return render_template('contact.html', current_user=get_current_user())

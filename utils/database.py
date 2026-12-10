@@ -1347,6 +1347,10 @@ def ensure_schema_extensions():
             if ensure_push_tables(conn, dialect):
                 changed = True
 
+            from models.storage_deletion import ensure_storage_deletion_table
+            if ensure_storage_deletion_table(conn, dialect):
+                changed = True
+
             if changed:
                 conn.commit()
         finally:

@@ -353,6 +353,38 @@ def init_sqlite():
             dismissed_until DATETIME DEFAULT NULL,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );
+
+        CREATE TABLE IF NOT EXISTS admin_push_preferences (
+            admin_id INTEGER PRIMARY KEY,
+            notify_registrations INTEGER NOT NULL DEFAULT 1,
+            notify_user_logins INTEGER NOT NULL DEFAULT 1,
+            notify_messages INTEGER NOT NULL DEFAULT 1,
+            notify_b2_cleanup INTEGER NOT NULL DEFAULT 1,
+            notify_content_updates INTEGER NOT NULL DEFAULT 1,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(admin_id) REFERENCES admins(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS pending_storage_deletions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            object_key VARCHAR(500) NOT NULL UNIQUE,
+            file_path VARCHAR(500) NOT NULL,
+            source_type VARCHAR(32) NOT NULL DEFAULT 'subject',
+            source_id INTEGER DEFAULT NULL,
+            status VARCHAR(20) NOT NULL DEFAULT 'pending',
+            attempt INTEGER NOT NULL DEFAULT 0,
+            max_attempts INTEGER NOT NULL DEFAULT 5,
+            retryable INTEGER NOT NULL DEFAULT 1,
+            next_attempt_at DATETIME DEFAULT NULL,
+            claimed_at DATETIME DEFAULT NULL,
+            last_attempt_at DATETIME DEFAULT NULL,
+            last_error VARCHAR(255) DEFAULT NULL,
+            failure_notified INTEGER NOT NULL DEFAULT 0,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_pending_storage_deletions_status_next
+            ON pending_storage_deletions(status, retryable, next_attempt_at);
         
         CREATE TRIGGER IF NOT EXISTS update_subjects_updated_at
         AFTER UPDATE ON subjects

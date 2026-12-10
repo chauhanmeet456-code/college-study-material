@@ -49,6 +49,10 @@
   </div>
 </div>
 
+{% if storage_cleanup and storage_cleanup.total_unresolved > 0 %}
+{% include "partials/admin_storage_cleanup.html" %}
+{% endif %}
+
 <!-- Subjects Table Card -->
 <div class="card">
   <div class="table-responsive">

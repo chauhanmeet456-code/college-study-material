@@ -399,3 +399,20 @@ class Config:
     VAPID_CLAIM_EMAIL = os.getenv('VAPID_CLAIM_EMAIL', '').strip()
     PUSH_TTL_SECONDS = _positive_int(os.getenv('PUSH_TTL_SECONDS', '86400'), 86400)
     PUSH_RATE_LIMIT_PER_HOUR = _positive_int(os.getenv('PUSH_RATE_LIMIT_PER_HOUR', '30'), 30)
+    ADMIN_LOGIN_PUSH_COOLDOWN_SECONDS = _positive_int(
+        os.getenv('ADMIN_LOGIN_PUSH_COOLDOWN_SECONDS', '60'), 60
+    )
+
+    # Durable Backblaze B2 object deletion retry queue
+    STORAGE_DELETE_MAX_ATTEMPTS = _positive_int(
+        os.getenv('STORAGE_DELETE_MAX_ATTEMPTS', '5'), 5
+    )
+    STORAGE_DELETE_RETRY_BASE_SECONDS = _positive_int(
+        os.getenv('STORAGE_DELETE_RETRY_BASE_SECONDS', '60'), 60
+    )
+    STORAGE_DELETE_RETRY_MAX_SECONDS = _positive_int(
+        os.getenv('STORAGE_DELETE_RETRY_MAX_SECONDS', '3600'), 3600
+    )
+    STORAGE_DELETE_LEASE_SECONDS = _positive_int(
+        os.getenv('STORAGE_DELETE_LEASE_SECONDS', '300'), 300
+    )
