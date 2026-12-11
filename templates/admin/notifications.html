@@ -1,27 +1,190 @@
 {% extends "admin/base.html" %}
-{% block title %}Admin Notifications - StudyHub{% endblock %}
-{% block page_title %}Admin Notifications{% endblock %}
+{% block title %}Admin Notification Center - StudyHub{% endblock %}
+{% block page_title %}Admin Notification Center{% endblock %}
 
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 pb-2 border-bottom gap-2">
   <div>
     <div class="d-inline-flex align-items-center gap-2 mb-1">
-      <span class="badge-category"><i class="fas fa-bell me-1" aria-hidden="true"></i>ALERTS</span>
-      <span class="text-muted small font-mono">{{ unread_count }} Unread</span>
+      <span class="badge-category"><i class="fas fa-bell me-1" aria-hidden="true"></i>NOTIFICATION CENTER</span>
+      <span class="text-muted small font-mono">{{ unread_count }} Unread Alerts</span>
     </div>
-    <h1 class="font-serif fw-normal mb-1" style="font-size: 2rem;">Admin Notification History</h1>
-    <p class="text-secondary small mb-0">New student registrations and published academic content alerts for administrators.</p>
+    <h1 class="font-serif fw-normal mb-1" style="font-size: 2rem;">Delivery Monitoring, Scheduling &amp; Alerts</h1>
+    <p class="text-secondary small mb-0">Track push acceptance telemetry, schedule announcements, configure quiet hours, and manage devices.</p>
   </div>
-  <button class="btn btn-outline-primary btn-sm"
-          type="button"
-          id="adminMarkAllNotificationsRead"
-          data-read-all-url="{{ url_for('admin.admin_mark_all_notifications_read') }}">
-    <i class="fas fa-check-double me-1" aria-hidden="true"></i>Mark All as Read
-  </button>
+  <div class="d-flex flex-wrap gap-2">
+    <button class="btn btn-outline-secondary btn-sm"
+            type="button"
+            id="adminRunDueJobsBtn"
+            data-process-url="{{ url_for('admin.admin_process_due_notifications') }}">
+      <i class="fas fa-sync-alt me-1" aria-hidden="true"></i>Run Due Queue Now
+    </button>
+    <button class="btn btn-outline-primary btn-sm"
+            type="button"
+            id="adminMarkAllNotificationsRead"
+            data-read-all-url="{{ url_for('admin.admin_mark_all_notifications_read') }}">
+      <i class="fas fa-check-double me-1" aria-hidden="true"></i>Mark All Alerts Read
+    </button>
+  </div>
+</div>
+
+<p class="small font-mono mb-3" id="adminCenterActionStatus" role="status" aria-live="polite"></p>
+
+<!-- Delivery Monitoring Metrics -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="card h-100"><div class="card-body p-3">
+      <div class="text-muted small font-mono">Push Events</div>
+      <div class="h4 fw-bold mb-0 mt-1">{{ monitoring.total_events|default(0) }}</div>
+    </div></div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="card h-100"><div class="card-body p-3">
+      <div class="text-success small font-mono">Provider Accepted</div>
+      <div class="h4 fw-bold mb-0 mt-1">{{ monitoring.accepted_events|default(0) }}</div>
+    </div></div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="card h-100"><div class="card-body p-3">
+      <div class="text-warning small font-mono">Pending / Scheduled</div>
+      <div class="h4 fw-bold mb-0 mt-1">{{ monitoring.pending_events|default(0) }}</div>
+    </div></div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="card h-100"><div class="card-body p-3">
+      <div class="text-danger small font-mono">Failed / Retrying</div>
+      <div class="h4 fw-bold mb-0 mt-1">{{ monitoring.failed_events|default(0) }}</div>
+    </div></div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="card h-100"><div class="card-body p-3">
+      <div class="text-secondary small font-mono">Expired Pruned</div>
+      <div class="h4 fw-bold mb-0 mt-1">{{ monitoring.expired_subscriptions|default(0) }}</div>
+    </div></div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="card h-100"><div class="card-body p-3">
+      <div class="text-primary small font-mono">Active Devices</div>
+      <div class="h4 fw-bold mb-0 mt-1">{{ monitoring.active_devices|default(0) }}</div>
+    </div></div>
+  </div>
+</div>
+
+<div class="alert alert-info py-2 px-3 small mb-4" role="note">
+  <i class="fas fa-info-circle me-1" aria-hidden="true"></i>
+  <strong>Delivery Accuracy Note:</strong> <em>Provider Accepted</em> records push gateway (FCM/Mozilla/Apple) HTTP 201 acceptance; it does not prove OS display or user read status.
 </div>
 
 <div class="row g-4">
   <div class="col-lg-7">
+    <!-- Push Delivery & Scheduled Events Ledger -->
+    <div class="card mb-4">
+      <div class="card-header py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span class="fw-semibold text-secondary small text-uppercase" style="letter-spacing:0.04em;">Push Events &amp; Scheduled Queue</span>
+        <span class="badge bg-secondary bg-opacity-10 text-secondary font-mono">{{ events_page.total }} Total</span>
+      </div>
+      <div class="card-body border-bottom p-3">
+        <form method="get" action="{{ url_for('admin.admin_notifications_page') }}" class="row g-2 align-items-end">
+          <div class="col-12 col-md-4">
+            <label class="form-label small text-muted mb-1" for="evSearchInput">Search</label>
+            <input type="search" class="form-control form-control-sm" id="evSearchInput" name="q" value="{{ ev_q }}" placeholder="Search title or body...">
+          </div>
+          <div class="col-6 col-md-3">
+            <label class="form-label small text-muted mb-1" for="evStatusSelect">Status</label>
+            <select class="form-select form-select-sm" id="evStatusSelect" name="status">
+              <option value="all" {% if ev_status == 'all' %}selected{% endif %}>All Statuses</option>
+              <option value="provider_accepted" {% if ev_status == 'provider_accepted' %}selected{% endif %}>Provider Accepted</option>
+              <option value="scheduled" {% if ev_status == 'scheduled' %}selected{% endif %}>Scheduled</option>
+              <option value="deferred_quiet_hours" {% if ev_status == 'deferred_quiet_hours' %}selected{% endif %}>Quiet Hours Deferred</option>
+              <option value="failed" {% if ev_status == 'failed' %}selected{% endif %}>Failed</option>
+              <option value="partial_failure" {% if ev_status == 'partial_failure' %}selected{% endif %}>Partial Failure</option>
+              <option value="cancelled" {% if ev_status == 'cancelled' %}selected{% endif %}>Cancelled</option>
+            </select>
+          </div>
+          <div class="col-6 col-md-3">
+            <label class="form-label small text-muted mb-1" for="evCategorySelect">Type</label>
+            <select class="form-select form-select-sm" id="evCategorySelect" name="category">
+              <option value="all" {% if ev_category == 'all' %}selected{% endif %}>All Types</option>
+              {% for c in ['registration', 'user_login', 'message', 'subject', 'material', 'b2_failure', 'b2_success', 'scheduled', 'announcement'] %}
+              <option value="{{ c }}" {% if ev_category == c %}selected{% endif %}>{{ get_category_label(c, 'en') }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-12 col-md-2 d-grid">
+            <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+          </div>
+          <div class="col-6 col-md-4">
+            <label class="form-label small text-muted mb-1" for="evDateFrom">From Date</label>
+            <input type="date" class="form-control form-control-sm" id="evDateFrom" name="date_from" value="{{ ev_date_from }}">
+          </div>
+          <div class="col-6 col-md-4">
+            <label class="form-label small text-muted mb-1" for="evDateTo">To Date</label>
+            <input type="date" class="form-control form-control-sm" id="evDateTo" name="date_to" value="{{ ev_date_to }}">
+          </div>
+          {% if ev_status != 'all' or ev_category != 'all' or ev_q or ev_date_from or ev_date_to %}
+          <div class="col-12 col-md-4 text-md-end">
+            <a href="{{ url_for('admin.admin_notifications_page') }}" class="btn btn-sm btn-link text-decoration-none">Reset filters</a>
+          </div>
+          {% endif %}
+        </form>
+      </div>
+
+      <div class="list-group list-group-flush">
+        {% for ev in events_page['items'] %}
+        <div class="list-group-item p-3">
+          <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+            <div class="min-w-0 flex-grow-1">
+              <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                <span class="badge font-mono {% if ev.status == 'provider_accepted' %}bg-success bg-opacity-10 text-success border border-success-subtle{% elif ev.status in ['failed', 'partial_failure'] %}bg-danger bg-opacity-10 text-danger border border-danger-subtle{% elif ev.status == 'scheduled' or ev.status == 'deferred_quiet_hours' %}bg-warning bg-opacity-10 text-warning border border-warning-subtle{% else %}bg-secondary bg-opacity-10 text-secondary border{% endif %}">
+                  {{ ev.status|replace('_', ' ')|title }}
+                </span>
+                <span class="badge bg-primary bg-opacity-10 text-primary font-mono">{{ ev.priority|upper }}</span>
+                <span class="small text-muted font-mono">{{ get_category_label(ev.category, 'en') }} &bull; {{ ev.audience_type|upper }}</span>
+              </div>
+              <h2 class="h6 fw-semibold mb-1">
+                <a href="{{ url_for('admin.admin_notification_detail', event_id=ev.id) }}" class="text-reset text-decoration-none">{{ ev.title }}</a>
+              </h2>
+              <p class="text-secondary small mb-1">{{ ev.body }}</p>
+              <div class="small font-mono text-muted" style="font-size:0.74rem;">
+                Accepted: {{ ev.accepted_count }} &bull; Failed: {{ ev.failed_count }} &bull; Attempts: {{ ev.attempt }}/{{ ev.max_attempts }}
+                {% if ev.scheduled_for %}&bull; Scheduled: {{ ev.scheduled_for|format_datetime }} ({{ ev.timezone }}){% endif %}
+              </div>
+            </div>
+            <div class="d-flex flex-column align-items-end gap-1 flex-shrink-0">
+              <a href="{{ url_for('admin.admin_notification_detail', event_id=ev.id) }}" class="btn btn-outline-primary btn-sm">Details</a>
+              {% if ev.status in ['failed', 'partial_failure', 'deferred_quiet_hours'] and ev.attempt < ev.max_attempts %}
+              <button type="button" class="btn btn-outline-warning btn-sm" data-retry-event-url="{{ url_for('admin.admin_retry_push_event', event_id=ev.id) }}">Retry</button>
+              {% endif %}
+              {% if ev.status in ['scheduled', 'deferred_quiet_hours', 'pending'] %}
+              <button type="button" class="btn btn-outline-danger btn-sm" data-cancel-scheduled-url="{{ url_for('admin.admin_cancel_scheduled_notification', event_id=ev.id) }}">Cancel</button>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+        {% else %}
+        <div class="py-4 text-center text-muted small">
+          <i class="far fa-paper-plane fa-2x mb-2 opacity-50 d-block" aria-hidden="true"></i>
+          No push events match these filters yet.
+        </div>
+        {% endfor %}
+      </div>
+
+      {% if events_page.pages > 1 %}
+      <div class="card-footer bg-transparent d-flex justify-content-between align-items-center py-2 px-3">
+        <span class="small text-muted font-mono">Page {{ events_page.page }} of {{ events_page.pages }}</span>
+        <div class="btn-group btn-group-sm">
+          {% if events_page.page > 1 %}
+          <a class="btn btn-outline-secondary" href="{{ url_for('admin.admin_notifications_page', page=events_page.page - 1, status=ev_status, category=ev_category, q=ev_q, date_from=ev_date_from, date_to=ev_date_to) }}">Prev</a>
+          {% endif %}
+          {% if events_page.page < events_page.pages %}
+          <a class="btn btn-outline-secondary" href="{{ url_for('admin.admin_notifications_page', page=events_page.page + 1, status=ev_status, category=ev_category, q=ev_q, date_from=ev_date_from, date_to=ev_date_to) }}">Next</a>
+          {% endif %}
+        </div>
+      </div>
+      {% endif %}
+    </div>
+
+    <!-- Recent Admin In-App Alerts -->
     <div class="card">
       <div class="card-header py-3">
         <span class="fw-semibold text-secondary small text-uppercase" style="letter-spacing:0.04em;">Recent Admin Activity Alerts</span>
@@ -70,7 +233,72 @@
   </div>
 
   <div class="col-lg-5">
-    {% set push_card_title = 'Admin Web Push Devices' %}
+    <!-- Schedule Future Notification -->
+    <div class="card mb-4">
+      <div class="card-header bg-transparent py-3 border-bottom">
+        <h2 class="h6 fw-semibold mb-0"><i class="far fa-calendar-alt text-primary me-2" aria-hidden="true"></i>Schedule Future Notification</h2>
+      </div>
+      <div class="card-body p-4">
+        <form id="adminSchedulePushForm" data-schedule-url="{{ url_for('admin.admin_schedule_push_notification') }}">
+          <div class="mb-2">
+            <label class="form-label small text-secondary mb-1">Title</label>
+            <input type="text" name="title" class="form-control form-control-sm" maxlength="120" required placeholder="Exam schedule update...">
+          </div>
+          <div class="mb-2">
+            <label class="form-label small text-secondary mb-1">Message</label>
+            <textarea name="body" class="form-control form-control-sm" rows="2" maxlength="220" required placeholder="Concise notification text..."></textarea>
+          </div>
+          <div class="row g-2 mb-2">
+            <div class="col-4">
+              <label class="form-label small text-secondary mb-1">Audience</label>
+              <select name="audience_type" class="form-select form-select-sm">
+                <option value="user">Students &amp; Guests</option>
+                <option value="admin">Admins Only</option>
+                <option value="all">All Subscribers</option>
+              </select>
+            </div>
+            <div class="col-4">
+              <label class="form-label small text-secondary mb-1">Priority</label>
+              <select name="priority" class="form-select form-select-sm">
+                <option value="normal">Normal</option>
+                <option value="high">High (Bypass Quiet)</option>
+                <option value="low">Low</option>
+              </select>
+            </div>
+            <div class="col-4">
+              <label class="form-label small text-secondary mb-1">Language</label>
+              <select name="language" class="form-select form-select-sm">
+                <option value="en">English</option>
+                <option value="gu">ગુજરાતી</option>
+              </select>
+            </div>
+          </div>
+          <div class="row g-2 mb-2">
+            <div class="col-6">
+              <label class="form-label small text-secondary mb-1">Send At (Local)</label>
+              <input type="datetime-local" name="scheduled_for" class="form-control form-control-sm" required>
+            </div>
+            <div class="col-6">
+              <label class="form-label small text-secondary mb-1">Timezone</label>
+              <select name="timezone" class="form-select form-select-sm">
+                <option value="Asia/Kolkata">Asia/Kolkata</option>
+                <option value="UTC">UTC</option>
+                <option value="Asia/Dubai">Asia/Dubai</option>
+                <option value="Europe/London">Europe/London</option>
+              </select>
+            </div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label small text-secondary mb-1">Destination Internal Path</label>
+            <input type="text" name="url" class="form-control form-control-sm" value="/notifications" required placeholder="/subjects or /notifications">
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm w-100">Schedule Notification</button>
+          <p class="small mt-2 mb-0" id="scheduleFormFeedback" role="status" aria-live="polite"></p>
+        </form>
+      </div>
+    </div>
+
+    {% set push_card_title = 'Admin Web Push Devices & Controls' %}
     {% include "partials/push_settings_card.html" %}
     {% include "partials/admin_storage_cleanup.html" %}
   </div>

@@ -677,8 +677,10 @@ function runOnboardingScenario(opts) {
     let permissionCalls = 0;
     let dismissedCalls = 0;
     let subscribePosts = [];
+    let unsubscribePosts = [];
     let currentSub = opts.initialSub || null;
     const sessionStore = Object.assign({}, opts.initialSession || {});
+    const localStore = Object.assign({}, opts.initialLocal || {});
 
     const bannerEl = {
         hidden: true,
@@ -693,6 +695,19 @@ function runOnboardingScenario(opts) {
     const laterBtn = { listeners: {}, addEventListener(e, f) { this.listeners[e] = f; } };
     const closeBtn = { listeners: {}, addEventListener(e, f) { this.listeners[e] = f; } };
     const statusEl = { textContent: '', className: '' };
+    const panelDisableBtn = { hidden: true, listeners: {}, addEventListener(e, f) { this.listeners[e] = f; } };
+    const panelFeedbackEl = { textContent: '', className: '' };
+    const panelStatusBadge = { textContent: '', className: '' };
+    const settingsPanel = opts.includePanel ? {
+        querySelector(sel) {
+            return {
+                '[data-push-disable-btn]': panelDisableBtn,
+                '[data-push-panel-feedback]': panelFeedbackEl,
+                '[data-push-status-badge]': panelStatusBadge,
+            }[sel] || null;
+        },
+        querySelectorAll() { return []; },
+    } : null;
     const docListeners = {};
 
     const bodyEl = {
@@ -722,7 +737,13 @@ function runOnboardingScenario(opts) {
             setItem: (k, v) => { sessionStore[k] = String(v); },
             removeItem: (k) => { delete sessionStore[k]; },
         },
+        localStorage: {
+            getItem: (k) => Object.prototype.hasOwnProperty.call(localStore, k) ? localStore[k] : null,
+            setItem: (k, v) => { localStore[k] = String(v); },
+            removeItem: (k) => { delete localStore[k]; },
+        },
         setTimeout: (fn) => { return 1; },
+        clearTimeout: () => {},
         atob: (b64) => Buffer.from(b64, 'base64').toString('binary'),
         PushManager: opts.noPushManager ? undefined : function() {},
     };
@@ -735,6 +756,7 @@ function runOnboardingScenario(opts) {
         subscribe: async (params) => {
             currentSub = {
                 endpoint: 'https://push.example.test/v1/browser-sub',
+                unsubscribe: async () => { currentSub = null; return true; },
                 toJSON: () => ({
                     endpoint: 'https://push.example.test/v1/browser-sub',
                     keys: { p256dh: 'abc', auth: 'def' },
@@ -743,13 +765,18 @@ function runOnboardingScenario(opts) {
             return currentSub;
         },
     };
+    if (currentSub && !currentSub.unsubscribe) {
+        currentSub.unsubscribe = async () => { currentSub = null; return true; };
+    }
 
+    const defaultReg = opts.nullRegistration ? null : { pushManager };
     const navObj = {
         userAgent: opts.userAgent || 'Mozilla/5.0 Chrome/125.0',
         serviceWorker: {
-            register: async () => ({ pushManager }),
-            getRegistration: async () => ({ pushManager }),
-            ready: Promise.resolve({ pushManager }),
+            register: async () => defaultReg,
+            getRegistration: async () => defaultReg,
+            getRegistrations: async () => (defaultReg ? [defaultReg] : []),
+            ready: Promise.resolve(defaultReg),
         },
     };
 
@@ -772,7 +799,10 @@ function runOnboardingScenario(opts) {
                 if (sel === 'meta[name="csrf-token"]') return { content: 'test-csrf' };
                 return null;
             },
-            querySelectorAll() { return []; },
+            querySelectorAll(sel) {
+                if (sel === '[data-push-settings-panel]' && settingsPanel) return [settingsPanel];
+                return [];
+            },
         },
         navigator: navObj,
         TextEncoder,
@@ -782,11 +812,22 @@ function runOnboardingScenario(opts) {
         fetch: async (url, init) => {
             fetchCalls.push({ url, init });
             if (url === '/api/push/config') {
-                return { ok: true, json: async () => opts.configResponse };
+                const cfg = typeof opts.configProvider === 'function' ? opts.configProvider() : opts.configResponse;
+                return { ok: true, json: async () => cfg };
             }
             if (url === '/api/push/subscribe') {
-                subscribePosts.push(JSON.parse(init.body));
-                return { ok: true, json: async () => ({ success: true, message: 'Notifications enabled for this device!' }) };
+                const body = JSON.parse(init.body);
+                subscribePosts.push(body);
+                const ep = (body.subscription && body.subscription.endpoint) || '';
+                const hash = crypto.createHash('sha256').update(ep).digest('hex');
+                if (typeof opts.onSubscribe === 'function') opts.onSubscribe(hash);
+                return { ok: true, json: async () => ({ success: true, endpoint_hash: hash, device_subscribed: true, message: 'Notifications enabled for this device!' }) };
+            }
+            if (url === '/api/push/unsubscribe') {
+                const body = JSON.parse(init.body || '{}');
+                unsubscribePosts.push(body);
+                if (typeof opts.onUnsubscribe === 'function') opts.onUnsubscribe(body);
+                return { ok: true, json: async () => ({ success: true, disabled: 1 }) };
             }
             if (url === '/api/push/dismiss') {
                 dismissedCalls += 1;
@@ -801,15 +842,19 @@ function runOnboardingScenario(opts) {
     return docListeners.DOMContentLoaded && {
         async init() {
             docListeners.DOMContentLoaded();
-            await new Promise((r) => setTimeout(r, 30));
+            await new Promise((r) => setTimeout(r, 35));
         },
         async clickEnable() {
             await enableBtn.listeners.click();
-            await new Promise((r) => setTimeout(r, 30));
+            await new Promise((r) => setTimeout(r, 35));
         },
         async clickLater() {
             await laterBtn.listeners.click();
             await new Promise((r) => setTimeout(r, 20));
+        },
+        async clickPanelDisable() {
+            await panelDisableBtn.listeners.click();
+            await new Promise((r) => setTimeout(r, 35));
         },
         get state() {
             return {
@@ -817,8 +862,12 @@ function runOnboardingScenario(opts) {
                 permissionCalls,
                 dismissedCalls,
                 subscribePosts,
+                unsubscribePosts,
                 statusText: statusEl.textContent,
+                panelBadge: panelStatusBadge.textContent,
                 sessionStore,
+                localStore,
+                currentSub,
                 fetchCalls,
             };
         }
@@ -930,6 +979,109 @@ function runOnboardingScenario(opts) {
     await s6.init();
     assert.strictEqual(s6.state.bannerHidden, true);
 
+    // 5b. Enable -> reload -> close browser (empty sessionStorage) & reopen -> popup stays hidden
+    let dynamicSubscribed = false;
+    const persistedSubUrl = 'https://push.example.test/v1/browser-sub';
+    const persistedSubHash = crypto.createHash('sha256').update(persistedSubUrl).digest('hex');
+    const sEnable = runOnboardingScenario({
+        configProvider: () => ({
+            success: true,
+            configured: true,
+            vapid_public_key: 'BFakeKey',
+            principal_key: 'user:1',
+            own_endpoint_hashes: dynamicSubscribed ? [persistedSubHash] : [],
+            is_dismissed: false,
+            device_subscribed: dynamicSubscribed,
+        }),
+        onSubscribe: () => { dynamicSubscribed = true; },
+        onUnsubscribe: () => { dynamicSubscribed = false; },
+        promptResult: 'granted',
+    });
+    await sEnable.init();
+    assert.strictEqual(sEnable.state.bannerHidden, false);
+    await sEnable.clickEnable();
+    assert.strictEqual(dynamicSubscribed, true);
+    assert(sEnable.state.localStore['studyhub_push_sub_user:1'] === persistedSubHash);
+
+    // Reopen browser on a new page visit (sessionStorage wiped, persisted localStorage + PushManager kept)
+    const sReopen = runOnboardingScenario({
+        initialLocal: sEnable.state.localStore,
+        initialSub: sEnable.state.currentSub,
+        initialPermission: 'granted',
+        includePanel: true,
+        configProvider: () => ({
+            success: true,
+            configured: true,
+            vapid_public_key: 'BFakeKey',
+            principal_key: 'user:1',
+            own_endpoint_hashes: dynamicSubscribed ? [persistedSubHash] : [],
+            is_dismissed: false,
+            device_subscribed: dynamicSubscribed,
+        }),
+        onUnsubscribe: () => { dynamicSubscribed = false; },
+    });
+    await sReopen.init();
+    assert.strictEqual(sReopen.state.bannerHidden, true);
+    assert.strictEqual(sReopen.state.permissionCalls, 0);
+    assert.strictEqual(sReopen.state.panelBadge, 'Enabled');
+
+    // Reopen when SW registration is temporarily unavailable yet permission=granted and device_subscribed=true
+    const sSwRace = runOnboardingScenario({
+        initialLocal: sEnable.state.localStore,
+        initialPermission: 'granted',
+        nullRegistration: true,
+        configResponse: {
+            success: true,
+            configured: true,
+            vapid_public_key: 'BFakeKey',
+            principal_key: 'user:1',
+            own_endpoint_hashes: [persistedSubHash],
+            is_dismissed: false,
+            device_subscribed: true,
+        },
+    });
+    await sSwRace.init();
+    assert.strictEqual(sSwRace.state.bannerHidden, true);
+
+    // Different device for the same user (empty localStorage, no live sub, device_subscribed=false) MUST still see onboarding
+    const sSecondDevice = runOnboardingScenario({
+        initialLocal: {},
+        initialSub: null,
+        initialPermission: 'default',
+        configResponse: {
+            success: true,
+            configured: true,
+            vapid_public_key: 'BFakeKey',
+            principal_key: 'user:1',
+            own_endpoint_hashes: [persistedSubHash],
+            is_dismissed: false,
+            device_subscribed: false,
+        },
+    });
+    await sSecondDevice.init();
+    assert.strictEqual(sSecondDevice.state.bannerHidden, false);
+
+    // Manual disable on Device 1 clears local persistence and makes onboarding eligible again after reload
+    await sReopen.clickPanelDisable();
+    assert.strictEqual(dynamicSubscribed, false);
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(sReopen.state.localStore, 'studyhub_push_sub_user:1'), false);
+    const sAfterDisable = runOnboardingScenario({
+        initialLocal: sReopen.state.localStore,
+        initialSub: sReopen.state.currentSub,
+        initialPermission: 'granted',
+        configResponse: {
+            success: true,
+            configured: true,
+            vapid_public_key: 'BFakeKey',
+            principal_key: 'user:1',
+            own_endpoint_hashes: [],
+            is_dismissed: false,
+            device_subscribed: false,
+        },
+    });
+    await sAfterDisable.init();
+    assert.strictEqual(sAfterDisable.state.bannerHidden, false);
+
     // 6. Admin mode sends X-Admin-Background: 1 on background config fetch
     const sAdmin = runOnboardingScenario({
         mode: 'admin',
@@ -945,18 +1097,24 @@ function runOnboardingScenario(opts) {
     await sAdmin.init();
     assert.strictEqual(sAdmin.state.fetchCalls[0].init.headers['X-Admin-Background'], '1');
 
-    // 7. Service worker push + notificationclick handlers
+    // 7. Service worker push + notificationclick + graceful media fallback handlers
     const swListeners = {};
     const shownNotifications = [];
     const openedUrls = [];
+    let rejectExtendedOnce = false;
     const swSandbox = {
         URL,
         caches: {},
+        setTimeout,
+        clearTimeout,
         self: {
             location: { origin: 'https://studyhub.test' },
             addEventListener(name, fn) { swListeners[name] = fn; },
             registration: {
                 showNotification: async (title, opts) => {
+                    if (rejectExtendedOnce && (opts.image || opts.actions)) {
+                        throw new TypeError('Extended notification options unsupported');
+                    }
                     shownNotifications.push({ title, opts });
                 }
             },
@@ -970,13 +1128,89 @@ function runOnboardingScenario(opts) {
     let pushWait;
     swListeners.push({
         data: {
-            json: () => ({ title: 'New Book Published', body: 'Algorithms', data: { url: '/material/42' } })
+            json: () => ({
+                title: 'New Book Published',
+                body: 'Algorithms Textbook — CS301 is ready on StudyHub.',
+                icon: '/static/images/push/icon-subject.png',
+                badge: '/static/images/push/studyhub-badge-96.png',
+                image: '/static/images/push/banner-books.png',
+                tag: 'material-42',
+                renotify: true,
+                timestamp: 1765450000000,
+                actions: [{ action: 'open', title: 'View Book' }],
+                data: { url: '/material/42' },
+            })
         },
         waitUntil(p) { pushWait = p; },
     });
     await pushWait;
     assert.strictEqual(shownNotifications[0].title, 'New Book Published');
+    assert.strictEqual(shownNotifications[0].opts.icon, 'https://studyhub.test/static/images/push/icon-subject.png');
+    assert.strictEqual(shownNotifications[0].opts.badge, 'https://studyhub.test/static/images/push/studyhub-badge-96.png');
+    assert.strictEqual(shownNotifications[0].opts.image, 'https://studyhub.test/static/images/push/banner-books.png');
+    assert.strictEqual(shownNotifications[0].opts.timestamp, 1765450000000);
+    assert.strictEqual(shownNotifications[0].opts.tag, 'material-42');
+    assert.strictEqual(shownNotifications[0].opts.renotify, true);
+    assert.strictEqual(shownNotifications[0].opts.actions[0].title, 'View Book');
     assert.strictEqual(shownNotifications[0].opts.data.url, 'https://studyhub.test/material/42');
+
+    // Missing / 404 image & blocked private B2 / external URLs fall back cleanly without failing push display
+    const swFallbackListeners = {};
+    const fallbackShown = [];
+    vm.runInNewContext(swCode, {
+        URL,
+        caches: { match: async () => null, open: async () => ({ put: async () => {} }) },
+        fetch: async (url) => ({ ok: url.includes('studyhub-icon-192.png') || url.includes('studyhub-badge-96.png') }),
+        setTimeout,
+        clearTimeout,
+        self: {
+            location: { origin: 'https://studyhub.test' },
+            addEventListener(name, fn) { swFallbackListeners[name] = fn; },
+            registration: {
+                showNotification: async (title, opts) => { fallbackShown.push({ title, opts }); }
+            },
+            clients: { matchAll: async () => [], openWindow: async () => ({}) },
+        },
+    });
+    let fallbackWait;
+    swFallbackListeners.push({
+        data: {
+            json: () => ({
+                title: 'Fallback Test',
+                body: 'Broken image graceful fallback',
+                icon: '/static/images/push/missing-404.png',
+                badge: 'https://evil.example/badge.png',
+                image: '/static/images/push/missing-banner-404.png',
+                data: { url: '/subjects' },
+            })
+        },
+        waitUntil(p) { fallbackWait = p; },
+    });
+    await fallbackWait;
+    assert.strictEqual(fallbackShown[0].opts.icon, 'https://studyhub.test/static/images/push/studyhub-icon-192.png');
+    assert.strictEqual(fallbackShown[0].opts.badge, 'https://studyhub.test/static/images/push/studyhub-badge-96.png');
+    assert.strictEqual('image' in fallbackShown[0].opts, false);
+
+    // Browser rejecting image/actions gracefully falls back to core notification display
+    rejectExtendedOnce = true;
+    let degradedWait;
+    swListeners.push({
+        data: {
+            json: () => ({
+                title: 'Core Fallback Notification',
+                body: 'Works without image support',
+                image: '/static/images/push/banner-notes.png',
+                actions: [{ action: 'open', title: 'Open' }],
+                tag: 'notes-99',
+                data: { url: '/material/99' },
+            })
+        },
+        waitUntil(p) { degradedWait = p; },
+    });
+    await degradedWait;
+    rejectExtendedOnce = false;
+    assert.strictEqual(shownNotifications[1].title, 'Core Fallback Notification');
+    assert.strictEqual('image' in shownNotifications[1].opts, false);
 
     let closed = false;
     let clickWait;
@@ -998,4 +1232,294 @@ function runOnboardingScenario(opts) {
         check=True,
     )
     assert 'NODE_PUSH_BEHAVIOR_OK' in completed.stdout
+
+
+def _extract_cookie_value(response, cookie_name):
+    for header in response.headers.getlist('Set-Cookie'):
+        if header.startswith(f'{cookie_name}='):
+            return header.split('=', 1)[1].split(';', 1)[0]
+    return None
+
+
+def _count_subscriptions(subscriber_type=None):
+    conn = get_connection()
+    cursor = None
+    try:
+        cursor = get_cursor(conn)
+        if subscriber_type:
+            cursor.execute(
+                "SELECT COUNT(*) AS cnt FROM push_subscriptions WHERE subscriber_type = ?",
+                (subscriber_type,),
+            )
+        else:
+            cursor.execute("SELECT COUNT(*) AS cnt FROM push_subscriptions")
+        return int(cursor.fetchone()['cnt'])
+    finally:
+        close_cursor(cursor)
+        conn.close()
+
+
+def test_onboarding_persistence_across_browser_reopen_and_device_isolation(push_app):
+    # 1. Guest visitor subscribes -> persistent device + visitor cookies keep state across browser reopen
+    guest_client = push_app.test_client()
+    guest_csrf = _csrf_from_html(guest_client.get('/').get_data(as_text=True))
+    sub_guest = _sample_sub('guest-reopen')
+    g_resp = guest_client.post(
+        '/api/push/subscribe',
+        headers={'X-CSRF-Token': guest_csrf},
+        json={'subscription': sub_guest},
+    )
+    assert g_resp.status_code == 200
+    g_data = g_resp.get_json()
+    assert g_data['device_subscribed'] is True
+    device_cookie = _extract_cookie_value(g_resp, web_push.PUSH_DEVICE_COOKIE_NAME)
+    visitor_cookie = _extract_cookie_value(g_resp, web_push.PUSH_VISITOR_COOKIE_NAME)
+    assert device_cookie and visitor_cookie
+
+    # Simulate browser close & reopen: brand new test_client WITHOUT in-memory/non-permanent session,
+    # carrying only the persistent HttpOnly push cookies.
+    guest_reopened = push_app.test_client()
+    guest_reopened.set_cookie(web_push.PUSH_DEVICE_COOKIE_NAME, device_cookie)
+    guest_reopened.set_cookie(web_push.PUSH_VISITOR_COOKIE_NAME, visitor_cookie)
+    reopened_cfg = guest_reopened.get('/api/push/config').get_json()
+    assert reopened_cfg['principal_key'].startswith('guest:')
+    assert reopened_cfg['principal_key'] != 'guest:anonymous'
+    assert reopened_cfg['device_subscribed'] is True
+    assert g_data['endpoint_hash'] in reopened_cfg['own_endpoint_hashes']
+
+    # Repeating subscribe with the same endpoint must NOT create duplicate rows
+    g_csrf2 = _csrf_from_html(guest_reopened.get('/').get_data(as_text=True))
+    guest_reopened.post(
+        '/api/push/subscribe',
+        headers={'X-CSRF-Token': g_csrf2},
+        json={'subscription': sub_guest},
+    )
+    assert _count_subscriptions(PushSubscription.TYPE_GUEST) == 1
+
+    # Unsubscribing on guest clears device_subscribed so onboarding can show again if needed
+    unsub_g = guest_reopened.post(
+        '/api/push/unsubscribe',
+        headers={'X-CSRF-Token': g_csrf2},
+        json={'endpoint': sub_guest['endpoint']},
+    )
+    assert unsub_g.status_code == 200
+    assert guest_reopened.get('/api/push/config').get_json()['device_subscribed'] is False
+
+    # 2. User Device A vs Device B strict isolation
+    user_dev_a = push_app.test_client()
+    csrf_u_a = _login_user_session(user_dev_a, 1)
+    u_resp_a = user_dev_a.post(
+        '/api/push/subscribe',
+        headers={'X-CSRF-Token': csrf_u_a},
+        json={'subscription': _sample_sub('user-dev-a')},
+    )
+    assert u_resp_a.status_code == 200
+    u_dev_a_cookie = _extract_cookie_value(u_resp_a, web_push.PUSH_DEVICE_COOKIE_NAME)
+    assert u_dev_a_cookie
+
+    # Device A reopened: must retain device_subscribed=True
+    user_dev_a_reopened = push_app.test_client()
+    _login_user_session(user_dev_a_reopened, 1)
+    user_dev_a_reopened.set_cookie(web_push.PUSH_DEVICE_COOKIE_NAME, u_dev_a_cookie)
+    assert user_dev_a_reopened.get('/api/push/config').get_json()['device_subscribed'] is True
+
+    # Device B (same user 1 on a completely separate browser/device): device_subscribed MUST be False
+    user_dev_b = push_app.test_client()
+    csrf_u_b = _login_user_session(user_dev_b, 1)
+    cfg_b_before = user_dev_b.get('/api/push/config').get_json()
+    assert cfg_b_before['device_subscribed'] is False
+    assert len(cfg_b_before['own_endpoint_hashes']) == 1
+
+    u_resp_b = user_dev_b.post(
+        '/api/push/subscribe',
+        headers={'X-CSRF-Token': csrf_u_b},
+        json={'subscription': _sample_sub('user-dev-b')},
+    )
+    assert u_resp_b.status_code == 200
+    u_dev_b_cookie = _extract_cookie_value(u_resp_b, web_push.PUSH_DEVICE_COOKIE_NAME)
+    assert u_dev_b_cookie and u_dev_b_cookie != u_dev_a_cookie
+    assert _count_subscriptions(PushSubscription.TYPE_USER) == 2
+
+    # Removing Device B from Device B clears Device B completion, while Device A stays untouched
+    sub_b_id = u_resp_b.get_json()['subscription_id']
+    rem_b = user_dev_b.post(
+        f'/api/push/devices/{sub_b_id}/remove',
+        headers={'X-CSRF-Token': csrf_u_b},
+        json={'is_current_device': True},
+    )
+    assert rem_b.status_code == 200
+    assert user_dev_b.get('/api/push/config').get_json()['device_subscribed'] is False
+    assert user_dev_a_reopened.get('/api/push/config').get_json()['device_subscribed'] is True
+
+    # 3. Admin Device A persistence + inactivity safety + Device B isolation + manual disable
+    admin_a = push_app.test_client()
+    admin_csrf_a, admin_sess_a = _login_admin_session(admin_a, 1)
+    sub_admin_a = _sample_sub('admin-dev-a')
+    a_resp = admin_a.post(
+        '/admin/api/push/subscribe',
+        headers={'X-CSRF-Token': admin_csrf_a},
+        json={'subscription': sub_admin_a},
+    )
+    assert a_resp.status_code == 200
+    admin_a_cookie = _extract_cookie_value(a_resp, web_push.PUSH_DEVICE_COOKIE_NAME)
+    assert admin_a_cookie
+
+    # Check admin activity before/after background push config call on reopened device cookie
+    past = datetime.now() - timedelta(seconds=95)
+    conn = get_connection()
+    cursor = get_cursor(conn)
+    cursor.execute(
+        "UPDATE admin_sessions SET last_activity_at = ? WHERE id = ?",
+        (past, admin_sess_a),
+    )
+    conn.commit()
+    close_cursor(cursor)
+    conn.close()
+
+    admin_a.set_cookie(web_push.PUSH_DEVICE_COOKIE_NAME, admin_a_cookie)
+    admin_cfg_a = admin_a.get(
+        '/admin/api/push/config',
+        headers={'X-Admin-Background': '1'},
+    ).get_json()
+    assert admin_cfg_a['device_subscribed'] is True
+
+    # Ensure background config check did NOT bump admin_sessions.last_activity_at
+    conn = get_connection()
+    cursor = get_cursor(conn)
+    cursor.execute("SELECT last_activity_at FROM admin_sessions WHERE id = ?", (admin_sess_a,))
+    sess_row = cursor.fetchone()
+    close_cursor(cursor)
+    conn.close()
+    assert str(sess_row['last_activity_at']).startswith(past.strftime('%Y-%m-%d %H:%M:%S'))
+
+    # Simulate Admin Device B without Device A cookie -> device_subscribed must be False
+    admin_b = push_app.test_client()
+    _login_admin_session(admin_b, 1)
+    admin_cfg_b = admin_b.get('/admin/api/push/config').get_json()
+    assert admin_cfg_b['device_subscribed'] is False
+
+    # Re-login on Admin Device A with persistent device cookie still remembers completion
+    admin_a_reopen = push_app.test_client()
+    admin_csrf_a2, _ = _login_admin_session(admin_a_reopen, 1)
+    admin_a_reopen.set_cookie(web_push.PUSH_DEVICE_COOKIE_NAME, admin_a_cookie)
+    assert admin_a_reopen.get('/admin/api/push/config').get_json()['device_subscribed'] is True
+
+    # Manual disable on Admin Device A clears completion
+    dis_a = admin_a_reopen.post(
+        '/admin/api/push/unsubscribe',
+        headers={'X-CSRF-Token': admin_csrf_a2},
+        json={'endpoint': sub_admin_a['endpoint']},
+    )
+    assert dis_a.status_code == 200
+    assert admin_a_reopen.get('/admin/api/push/config').get_json()['device_subscribed'] is False
+
+
+def test_branded_push_payloads_all_events_assets_and_security(push_app):
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    public_client = push_app.test_client()
+
+    # 1. All core icons, monochrome Android badge, and rich banners exist and serve publicly as PNGs
+    referenced_assets = {web_push.DEFAULT_PUSH_ICON, web_push.DEFAULT_PUSH_BADGE}
+    for cfg in web_push.PUSH_EVENT_VISUALS.values():
+        referenced_assets.add(cfg['icon'])
+        referenced_assets.add(cfg['image'])
+
+    for rel_path in sorted(referenced_assets):
+        assert rel_path.startswith('/static/images/push/') and rel_path.endswith('.png')
+        disk_path = root / rel_path.lstrip('/')
+        assert disk_path.is_file()
+        resp = public_client.get(rel_path)
+        assert resp.status_code == 200
+        assert resp.data[:8] == b'\x89PNG\r\n\x1a\n'
+
+    # 2. Private B2 URLs, /static/uploads/, and external URLs are rejected in payload media fields
+    sanitized_payload = json.loads(
+        web_push.build_push_payload(
+            'Security Media Test',
+            'Checking asset sanitizer',
+            url='/materials',
+            icon='b2://private-bucket/icon.png',
+            badge='https://evil.example/badge.png',
+            image='https://s3.eu-central-003.backblazeb2.com/studyhub-storage-2026/secret.png',
+        )
+    )
+    assert sanitized_payload['icon'] == web_push.DEFAULT_PUSH_ICON
+    assert sanitized_payload['badge'] == web_push.DEFAULT_PUSH_BADGE
+    assert 'image' not in sanitized_payload
+    assert 'backblazeb2' not in json.dumps(sanitized_payload).lower()
+
+    # Upload path also rejected
+    assert web_push.sanitize_notification_asset_url('/static/uploads/profiles/avatar.png', fallback='ok') == 'ok'
+    # Public static asset allowed cleanly
+    assert web_push.sanitize_notification_asset_url('/static/images/og-studyhub.png') == '/static/images/og-studyhub.png'
+
+    # 3. Trigger every Admin & User push event and verify title, body, icon, badge, image, tag, timestamp, actions, URL & privacy
+    student_client = push_app.test_client()
+    s_csrf = _login_user_session(student_client, 1)
+    student_client.post(
+        '/api/push/subscribe',
+        headers={'X-CSRF-Token': s_csrf},
+        json={'subscription': _sample_sub('student-rich')},
+    )
+
+    admin_client = push_app.test_client()
+    a_csrf, _ = _login_admin_session(admin_client, 1)
+    admin_client.post(
+        '/admin/api/push/subscribe',
+        headers={'X-CSRF-Token': a_csrf},
+        json={'subscription': _sample_sub('admin-rich')},
+    )
+
+    calls = push_app.config['__sent_calls']
+    calls.clear()
+
+    # All 7+ events
+    web_push.notify_admin_user_registered(901, 'Meera Joshi')
+    web_push.notify_admin_user_login(1, 'Alice Student', session_id=77, login_method='password_otp', device_name='Android Chrome')
+    web_push.notify_admin_new_message(55, 'Meera Joshi', 'Exam timetable query')
+    web_push.notify_subject_published(12, 'Computer Networks', 'CS401')
+    web_push.notify_material_published_push(88, 'Unit 1 Lecture Notes', category_name='Notes', subject_name='Operating Systems')
+    web_push.notify_material_published_push(89, 'Algorithms Reference', category_name='Book', subject_name='Operating Systems')
+    web_push.notify_admin_b2_cleanup_failure(44, 'materials/private_secret_key.pdf', attempt=2, retryable=True)
+    web_push.notify_admin_b2_cleanup_success(3)
+
+    by_title = {}
+    for c in calls:
+        by_title.setdefault(c['data']['title'], []).append(c['data'])
+
+    expected_admin_student_titles = [
+        'New Student Registered',
+        'Student Signed In',
+        'New Contact Message',
+        'New Subject Published',
+        'Subject Published',
+        'New Notes Published',
+        'New Book Published',
+        'B2 Cleanup Failure',
+        'B2 Cleanup Completed',
+    ]
+    for title in expected_admin_student_titles:
+        assert title in by_title, f'Missing push event payload for {title}'
+        d = by_title[title][0]
+        assert d['body']
+        assert d['icon'].startswith('/static/images/push/')
+        assert d['badge'] == '/static/images/push/studyhub-badge-96.png'
+        assert d['image'].startswith('/static/images/push/banner-')
+        assert d['tag']
+        assert isinstance(d['timestamp'], int) and d['timestamp'] > 1700000000000
+        assert d['data']['url'].startswith('/')
+        assert isinstance(d.get('actions'), list) and len(d['actions']) >= 1
+
+    # Verify B2 private key & user email never appear in notification payloads
+    serialized_all = json.dumps(calls)
+    assert 'private_secret_key.pdf' not in serialized_all
+    assert 'alice@studyhub.test' not in serialized_all
+
+    # Verify duplicate event prevention for same dedupe_key
+    before_dup = len(calls)
+    web_push.notify_admin_user_registered(901, 'Meera Joshi')
+    assert len(calls) == before_dup
+
 

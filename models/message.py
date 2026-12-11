@@ -110,13 +110,19 @@ class Announcement:
     @staticmethod
     def _notify(announcement_id, title, description, link, audience):
         from models.notification import Notification
+        from utils.push_i18n import format_announcement_copy
 
+        gu_title, _ = format_announcement_copy(title, 'gu')
         Notification.create_for_users(
             title,
             description or title,
             link,
             dedupe_key='announcement:{}'.format(announcement_id),
             audience=audience,
+            category='announcement',
+            image_url='/static/images/push/banner-announcement.png',
+            gu_title=gu_title,
+            gu_message=description or title,
         )
         try:
             from utils.web_push import notify_announcement_published_push

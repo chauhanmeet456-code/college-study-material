@@ -715,7 +715,10 @@
                         <div class="dropdown studyhub-header-account" id="notificationWidget"
                              data-notifications-url="{{ url_for('user.notifications_api') }}"
                              data-mark-all-url="{{ url_for('user.mark_all_notifications_read') }}"
-                             data-mark-read-url="{{ url_for('user.mark_notification_read', notification_id=0) }}">
+                             data-mark-read-url="{{ url_for('user.mark_notification_read', notification_id=0) }}"
+                             data-mark-unread-url="{{ url_for('user.mark_notification_unread', notification_id=0) }}"
+                             data-delete-url="{{ url_for('user.delete_user_notification', notification_id=0) }}"
+                             data-detail-url-tpl="{{ url_for('user.notification_detail', notification_id=0) }}">
                             <button class="btn btn-outline-secondary position-relative" id="notificationBell"
                                     type="button" data-bs-toggle="dropdown" aria-expanded="false"
                                     aria-label="Notifications">

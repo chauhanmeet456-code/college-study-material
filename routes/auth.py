@@ -71,6 +71,17 @@ def _log_auth(event, **kwargs):
     detail = ' '.join(f'{k}={v}' for k, v in sorted(safe.items()))
     logger.info('[LOGIN_DIAG] %s %s', event, detail)
 
+
+def _delivery_log_fields(result):
+    """Extract sanitized delivery diagnostics without secrets, tokens, or emails."""
+    status_code = getattr(result, 'status_code', None)
+    return {
+        'phase': getattr(result, 'phase', None) or 'none',
+        'status': status_code if status_code is not None else 'none',
+        'exception': getattr(result, 'exception_type', None) or 'none',
+        'reason': getattr(result, 'error_reason', None) or 'none',
+    }
+
 auth_bp = Blueprint('auth', __name__)
 
 LOGIN_RATE_SCOPE = 'login'
@@ -579,18 +590,14 @@ def send_otp():
         and getattr(result, 'is_ambiguous', False) is True
     )
     outcome = 'success' if is_success else ('ambiguous' if is_ambiguous else 'failure')
-    phase = getattr(result, 'phase', None) or 'none'
-    status_code = getattr(result, 'status_code', None)
-    exception_type = getattr(result, 'exception_type', None) or 'none'
+    diag = _delivery_log_fields(result)
 
     _log_auth(
         'api_send_otp_delivery',
         purpose=purpose,
         delivery_result=outcome,
         accepted_by_api='yes' if is_success else 'no',
-        phase=phase,
-        status=status_code if status_code is not None else 'none',
-        exception=exception_type,
+        **diag,
     )
 
     if is_success:
@@ -815,8 +822,12 @@ def _handle_credential_step():
             delivery_ambiguous=True,
         )
     # Definitive delivery failure
-    _log_auth('otp_delivery_failed', email=_mask_email(email),
-              redirect_to='auth.login')
+    _log_auth(
+        'otp_delivery_failed',
+        email=_mask_email(email),
+        redirect_to='auth.login',
+        **_delivery_log_fields(result),
+    )
     flash("We couldn't send the verification code. Please try again later.", 'danger')
     _clear_login_state()
     _clear_pending_otp(email, 'login')
@@ -1114,6 +1125,12 @@ def forgot_password():
                         'info',
                     )
                 else:
+                    _log_auth(
+                        'otp_delivery_failed',
+                        purpose='forgot',
+                        redirect_to='auth.reset_password',
+                        **_delivery_log_fields(result),
+                    )
                     session.pop(f'otp_forgot_{email}', None)
                     flash("We couldn't send the verification code. Please try again later.", 'danger')
             else:

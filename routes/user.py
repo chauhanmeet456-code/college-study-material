@@ -1,5 +1,6 @@
 from flask import (
     Blueprint,
+    abort,
     current_app,
     flash,
     redirect,
@@ -38,10 +39,16 @@ from utils.storage import (
 )
 from models.notification import Notification
 from models.push_subscription import PushOnboardingState, PushSubscription
+from utils.push_i18n import get_category_label, normalize_language
+from utils.realtime import emit_notification_sync
 from utils.web_push import (
+    PUSH_DEVICE_COOKIE_NAME,
+    PUSH_VISITOR_COOKIE_NAME,
     get_vapid_public_key,
     is_web_push_configured,
+    read_push_token_cookie,
     serialize_push_devices,
+    set_push_token_cookie,
     validate_subscription_payload,
 )
 import os
@@ -54,11 +61,67 @@ user_bp = Blueprint('user', __name__)
 @user_bp.route('/notifications')
 @user_required
 def notifications_page():
-    notifications, unread_count = Notification.get_for_user(session['user_id'], limit=100)
+    user = get_current_user()
+    status_filter = request.args.get('status', 'all').strip().lower()
+    if status_filter not in ('all', 'unread', 'read'):
+        status_filter = 'all'
+    category = request.args.get('category', 'all').strip().lower()
+    q = request.args.get('q', '').strip()[:120]
+    date_from = request.args.get('date_from', '').strip()[:10]
+    date_to = request.args.get('date_to', '').strip()[:10]
+    page = positive_query_int('page')
+    inbox = Notification.get_inbox(
+        session['user_id'],
+        status=status_filter,
+        category=category,
+        q=q,
+        date_from=date_from,
+        date_to=date_to,
+        page=page,
+        per_page=12,
+    )
+    user_lang = Notification.get_user_language(session['user_id'])
     return render_template(
         'user/notifications.html',
-        notifications=notifications,
+        notifications=inbox['items'],
+        inbox=inbox,
+        unread_count=inbox['unread_count'],
+        status_filter=status_filter,
+        category_filter=category,
+        search_query=q,
+        date_from=date_from,
+        date_to=date_to,
+        user_language=user_lang,
+        get_category_label=get_category_label,
+        current_user=user,
+    )
+
+
+@user_bp.route('/notifications/<int:notification_id>')
+@user_required
+def notification_detail(notification_id):
+    """Open one user-owned notification and automatically mark it read once loaded."""
+    user_id = int(session['user_id'])
+    item, newly_marked, unread_count = Notification.open_and_mark_read(user_id, notification_id)
+    if not item:
+        abort(404)
+    if newly_marked:
+        emit_notification_sync(
+            user_id,
+            action='read',
+            unread_count=unread_count,
+            notification_id=notification_id,
+        )
+    safe_link, dest_available = Notification.check_destination_status(item.get('link'))
+    user_lang = Notification.get_user_language(user_id)
+    return render_template(
+        'user/notification_detail.html',
+        notification=item,
         unread_count=unread_count,
+        destination_url=safe_link,
+        destination_available=dest_available,
+        category_label=get_category_label(item.get('category'), user_lang),
+        user_language=user_lang,
         current_user=get_current_user(),
     )
 
@@ -68,6 +131,25 @@ def notifications_api():
     user = get_current_user()
     if not user:
         return jsonify({'success': False, 'message': 'Authentication required.'}), 401
+    status_filter = request.args.get('status', '').strip().lower()
+    if status_filter or request.args.get('page') or request.args.get('q') or request.args.get('category'):
+        page = positive_query_int('page')
+        inbox = Notification.get_inbox(
+            user['id'],
+            status=status_filter if status_filter in ('all', 'unread', 'read') else 'all',
+            category=request.args.get('category', 'all').strip().lower(),
+            q=request.args.get('q', '').strip()[:120],
+            date_from=request.args.get('date_from', '').strip()[:10],
+            date_to=request.args.get('date_to', '').strip()[:10],
+            page=page,
+            per_page=12,
+        )
+        return jsonify({
+            'success': True,
+            'notifications': inbox['items'],
+            'unread_count': inbox['unread_count'],
+            'inbox': inbox,
+        })
     notifications, unread_count = Notification.get_for_user(user['id'])
     return jsonify({
         'success': True,
@@ -80,10 +162,42 @@ def notifications_api():
 @user_required
 @csrf_protect
 def mark_notification_read(notification_id):
-    marked = Notification.mark_read(session['user_id'], notification_id)
+    user_id = int(session['user_id'])
+    marked = Notification.mark_read(user_id, notification_id)
     if not marked:
         return jsonify({'success': False, 'message': 'Notification not found.'}), 404
-    _, unread_count = Notification.get_for_user(session['user_id'], limit=1)
+    _, unread_count = Notification.get_for_user(user_id, limit=1)
+    emit_notification_sync(
+        user_id, action='read', unread_count=unread_count, notification_id=notification_id
+    )
+    return jsonify({'success': True, 'unread_count': unread_count})
+
+
+@user_bp.route('/api/notifications/<int:notification_id>/unread', methods=['POST'])
+@user_required
+@csrf_protect
+def mark_notification_unread(notification_id):
+    user_id = int(session['user_id'])
+    updated, unread_count = Notification.mark_unread(user_id, notification_id)
+    if not updated:
+        return jsonify({'success': False, 'message': 'Notification not found.'}), 404
+    emit_notification_sync(
+        user_id, action='unread', unread_count=unread_count, notification_id=notification_id
+    )
+    return jsonify({'success': True, 'unread_count': unread_count})
+
+
+@user_bp.route('/api/notifications/<int:notification_id>/delete', methods=['POST'])
+@user_required
+@csrf_protect
+def delete_user_notification(notification_id):
+    user_id = int(session['user_id'])
+    deleted, unread_count = Notification.soft_delete(user_id, notification_id)
+    if not deleted:
+        return jsonify({'success': False, 'message': 'Notification not found.'}), 404
+    emit_notification_sync(
+        user_id, action='deleted', unread_count=unread_count, notification_id=notification_id
+    )
     return jsonify({'success': True, 'unread_count': unread_count})
 
 
@@ -91,8 +205,21 @@ def mark_notification_read(notification_id):
 @user_required
 @csrf_protect
 def mark_all_notifications_read():
-    Notification.mark_all_read(session['user_id'])
+    user_id = int(session['user_id'])
+    Notification.mark_all_read(user_id)
+    emit_notification_sync(user_id, action='read_all', unread_count=0)
     return jsonify({'success': True, 'unread_count': 0})
+
+
+@user_bp.route('/api/user/language', methods=['POST'])
+@user_required
+@csrf_protect
+def update_user_language():
+    payload = request.get_json(silent=True) or {}
+    saved_lang = Notification.set_user_language(
+        session['user_id'], payload.get('language', 'en')
+    )
+    return jsonify({'success': True, 'language': saved_lang})
 
 
 @user_bp.route('/profile')
@@ -240,6 +367,14 @@ def delete_account():
         user['email'], otp_code, 'delete_account',
     )
     if delivery.is_failure:
+        status_code = getattr(delivery, 'status_code', None)
+        current_app.logger.warning(
+            'Account delete OTP delivery failed phase=%s status=%s exception=%s reason=%s',
+            getattr(delivery, 'phase', None) or 'none',
+            status_code if status_code is not None else 'none',
+            getattr(delivery, 'exception_type', None) or 'none',
+            getattr(delivery, 'error_reason', None) or 'none',
+        )
         session.pop('otp_delete_account_%s' % user['email'], None)
         flash(
             "We couldn't send the verification code. Please try again later.",
@@ -567,9 +702,15 @@ def _resolve_push_principal(create_guest_token=False):
         )
     visitor_token = session.get('push_visitor_id')
     if not isinstance(visitor_token, str) or not visitor_token.strip():
+        visitor_token = read_push_token_cookie(request, PUSH_VISITOR_COOKIE_NAME)
+        if visitor_token and create_guest_token:
+            session['push_visitor_id'] = visitor_token
+            session.permanent = True
+    if not isinstance(visitor_token, str) or not visitor_token.strip():
         if create_guest_token:
             visitor_token = secrets.token_urlsafe(24)
             session['push_visitor_id'] = visitor_token
+            session.permanent = True
         else:
             visitor_token = None
     if visitor_token:
@@ -600,6 +741,12 @@ def push_config():
         row['endpoint_hash'] for row in devices
         if row.get('is_active') and row.get('endpoint_hash')
     ]
+    device_token = read_push_token_cookie(request, PUSH_DEVICE_COOKIE_NAME)
+    device_subscribed = bool(
+        device_token
+        and own_hashes
+        and PushOnboardingState.is_device_completed(principal_key, device_token)
+    )
     response = jsonify({
         'success': True,
         'configured': is_web_push_configured(),
@@ -611,6 +758,7 @@ def push_config():
         'devices': serialize_push_devices(devices),
         'is_dismissed': is_dismissed,
         'dismissed_until': dismissed_until,
+        'device_subscribed': device_subscribed,
     })
     response.headers['Cache-Control'] = 'no-store'
     return response
@@ -648,14 +796,22 @@ def push_subscribe():
         device_name=device_name,
         user_agent=request.headers.get('User-Agent', ''),
     )
+    device_token = read_push_token_cookie(request, PUSH_DEVICE_COOKIE_NAME) or secrets.token_urlsafe(24)
     PushOnboardingState.clear(principal_key)
-    return jsonify({
+    PushOnboardingState.mark_device_completed(principal_key, device_token)
+    response = jsonify({
         'success': True,
         'subscription_id': sub_id,
         'device_name': device_name,
         'endpoint_hash': PushSubscription.hash_value(sub_data['endpoint']),
+        'device_subscribed': True,
         'message': 'Notifications enabled for this device.',
     })
+    cookie_secure = bool(current_app.config.get('SESSION_COOKIE_SECURE', False))
+    set_push_token_cookie(response, PUSH_DEVICE_COOKIE_NAME, device_token, secure=cookie_secure)
+    if subscriber_type == PushSubscription.TYPE_GUEST and guest_token:
+        set_push_token_cookie(response, PUSH_VISITOR_COOKIE_NAME, guest_token, secure=cookie_secure)
+    return response
 
 
 @user_bp.route('/api/push/unsubscribe', methods=['POST'])
@@ -664,10 +820,12 @@ def push_unsubscribe():
     """Disable push notifications for this browser endpoint or current user."""
     payload = request.get_json(silent=True) or {}
     endpoint = str(payload.get('endpoint') or '').strip() or None
-    subscriber_type, user_id, guest_token, _ = _resolve_push_principal(
+    subscriber_type, user_id, guest_token, principal_key = _resolve_push_principal(
         create_guest_token=False
     )
+    device_token = read_push_token_cookie(request, PUSH_DEVICE_COOKIE_NAME)
     if subscriber_type == PushSubscription.TYPE_GUEST and (not guest_token or not endpoint):
+        PushOnboardingState.clear_device_completed(principal_key, device_token)
         return jsonify({'success': True, 'disabled': 0})
 
     changed = PushSubscription.disable_for_owner_endpoint(
@@ -676,6 +834,7 @@ def push_unsubscribe():
         user_id=user_id,
         guest_token=guest_token,
     )
+    PushOnboardingState.clear_device_completed(principal_key, device_token)
     return jsonify({'success': True, 'disabled': changed})
 
 
@@ -684,13 +843,21 @@ def push_unsubscribe():
 @csrf_protect
 def push_remove_device(subscription_id):
     """Remove a specific push device owned by the logged-in user."""
+    user_id = int(session['user_id'])
     removed = PushSubscription.remove_for_owner(
         PushSubscription.TYPE_USER,
         subscription_id,
-        user_id=session['user_id'],
+        user_id=user_id,
     )
     if not removed:
         return jsonify({'success': False, 'message': 'Push device not found.'}), 404
+    payload = request.get_json(silent=True) or {}
+    device_token = read_push_token_cookie(request, PUSH_DEVICE_COOKIE_NAME)
+    remaining_active = PushSubscription.list_for_owner(
+        PushSubscription.TYPE_USER, user_id=user_id, active_only=True
+    )
+    if bool(payload.get('is_current_device')) or not remaining_active:
+        PushOnboardingState.clear_device_completed(f'user:{user_id}', device_token)
     return jsonify({'success': True, 'message': 'Device notification subscription removed.'})
 
 
@@ -698,9 +865,13 @@ def push_remove_device(subscription_id):
 @csrf_protect
 def push_dismiss_onboarding():
     """Snooze the push notification onboarding popup for 7 days for this principal."""
-    _, _, _, principal_key = _resolve_push_principal(create_guest_token=True)
+    subscriber_type, _, guest_token, principal_key = _resolve_push_principal(create_guest_token=True)
     until = PushOnboardingState.dismiss(
         principal_key,
         days=PushOnboardingState.DEFAULT_SNOOZE_DAYS,
     )
-    return jsonify({'success': True, 'dismissed_until': until})
+    response = jsonify({'success': True, 'dismissed_until': until})
+    if subscriber_type == PushSubscription.TYPE_GUEST and guest_token:
+        cookie_secure = bool(current_app.config.get('SESSION_COOKIE_SECURE', False))
+        set_push_token_cookie(response, PUSH_VISITOR_COOKIE_NAME, guest_token, secure=cookie_secure)
+    return response

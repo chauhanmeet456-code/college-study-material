@@ -33,29 +33,75 @@
 
     {% if admin is defined %}
     <div class="mt-3 pt-3 border-top" data-admin-push-preferences>
-      <h3 class="small text-secondary fw-semibold text-uppercase mb-2" style="letter-spacing:0.04em;">Admin Push Event Preferences</h3>
+      <h3 class="small text-secondary fw-semibold text-uppercase mb-2" style="letter-spacing:0.04em;">Admin Notification Preferences</h3>
       <div class="d-grid gap-2 small mb-3">
         <label class="form-check form-switch mb-0">
           <input class="form-check-input" type="checkbox" data-push-pref="notify_registrations" checked>
-          <span class="form-check-label">New user registrations</span>
+          <span class="form-check-label">Student Registration</span>
         </label>
         <label class="form-check form-switch mb-0">
           <input class="form-check-input" type="checkbox" data-push-pref="notify_user_logins" checked>
-          <span class="form-check-label">Successful user logins</span>
+          <span class="form-check-label">Student Login <span class="text-muted">(High Priority Security)</span></span>
         </label>
         <label class="form-check form-switch mb-0">
           <input class="form-check-input" type="checkbox" data-push-pref="notify_messages" checked>
-          <span class="form-check-label">New user contact messages</span>
+          <span class="form-check-label">Contact Messages</span>
         </label>
         <label class="form-check form-switch mb-0">
-          <input class="form-check-input" type="checkbox" data-push-pref="notify_b2_cleanup" checked>
-          <span class="form-check-label">Backblaze B2 cleanup failures &amp; completions</span>
+          <input class="form-check-input" type="checkbox" data-push-pref="notify_subject_published" checked>
+          <span class="form-check-label">Subject Published</span>
         </label>
         <label class="form-check form-switch mb-0">
-          <input class="form-check-input" type="checkbox" data-push-pref="notify_content_updates" checked>
-          <span class="form-check-label">New published subjects &amp; materials</span>
+          <input class="form-check-input" type="checkbox" data-push-pref="notify_material_published" checked>
+          <span class="form-check-label">Material Published</span>
+        </label>
+        <label class="form-check form-switch mb-0">
+          <input class="form-check-input" type="checkbox" data-push-pref="notify_b2_cleanup_failure" checked>
+          <span class="form-check-label">B2 Cleanup Failed <span class="text-muted">(Critical Alert)</span></span>
+        </label>
+        <label class="form-check form-switch mb-0">
+          <input class="form-check-input" type="checkbox" data-push-pref="notify_b2_cleanup_success" checked>
+          <span class="form-check-label">B2 Cleanup Completed</span>
         </label>
       </div>
+
+      <div class="border-top pt-3 mb-3">
+        <h4 class="small text-secondary fw-semibold text-uppercase mb-2" style="letter-spacing:0.04em;">Quiet Hours &amp; Language</h4>
+        <div class="form-check form-switch small mb-2">
+          <input class="form-check-input" type="checkbox" data-push-pref="quiet_hours_enabled">
+          <span class="form-check-label">Enable Quiet Hours (defers Low/Normal alerts; Security &amp; B2 Failures bypass)</span>
+        </div>
+        <div class="row g-2 mb-2">
+          <div class="col-6">
+            <label class="form-label small text-muted mb-1">Quiet Start</label>
+            <input type="time" class="form-control form-control-sm" data-push-pref="quiet_start" value="22:00">
+          </div>
+          <div class="col-6">
+            <label class="form-label small text-muted mb-1">Quiet End</label>
+            <input type="time" class="form-control form-control-sm" data-push-pref="quiet_end" value="07:00">
+          </div>
+        </div>
+        <div class="row g-2">
+          <div class="col-7">
+            <label class="form-label small text-muted mb-1">Timezone</label>
+            <select class="form-select form-select-sm" data-push-pref="timezone">
+              <option value="Asia/Kolkata">Asia/Kolkata (IST)</option>
+              <option value="UTC">UTC</option>
+              <option value="Asia/Dubai">Asia/Dubai</option>
+              <option value="Europe/London">Europe/London</option>
+              <option value="America/New_York">America/New_York</option>
+            </select>
+          </div>
+          <div class="col-5">
+            <label class="form-label small text-muted mb-1">Push Language</label>
+            <select class="form-select form-select-sm" data-push-pref="language">
+              <option value="en">English</option>
+              <option value="gu">ગુજરાતી (Gujarati)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
       <div class="d-flex flex-wrap align-items-center gap-2">
         <button type="button" class="btn btn-outline-primary btn-sm" data-push-save-prefs-btn>
           Save Notification Preferences

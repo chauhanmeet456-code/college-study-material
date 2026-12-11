@@ -28,6 +28,7 @@ from models.user import User
 from models.push_subscription import (
     AdminNotification,
     AdminPushPreference,
+    PushNotificationEvent,
     PushOnboardingState,
     PushSubscription,
 )
@@ -39,11 +40,20 @@ from models.storage_deletion import (
 from utils.decorators import _clear_admin_session_keys, admin_required
 from utils.device import get_request_device_info, sanitize_device_hints
 from utils.web_push import (
+    DEFAULT_PUSH_BADGE,
+    DEFAULT_PUSH_ICON,
+    PUSH_DEVICE_COOKIE_NAME,
+    PUSH_EVENT_VISUALS,
     get_vapid_public_key,
     is_web_push_configured,
+    read_push_token_cookie,
+    retry_push_event,
+    sanitize_target_url,
     serialize_push_devices,
+    set_push_token_cookie,
     validate_subscription_payload,
 )
+from utils.push_i18n import get_category_label, get_quick_actions, normalize_language
 from utils.auth import get_current_admin
 from utils.database import immediate_transaction
 from utils.helpers import (
@@ -1562,19 +1572,188 @@ def _audit_logs_for_target(target_type, target_id, limit=25):
 @admin_bp.route('/notifications')
 @admin_required
 def admin_notifications_page():
-    """Display the admin in-app notification history page."""
+    """Display the upgraded Admin Notification Center with monitoring, scheduling, and controls."""
     admin = get_current_admin()
     notifications, unread_count = AdminNotification.get_for_admin(
         session['admin_id'], limit=100
     )
     storage_cleanup = StorageDeletionQueue.get_status_summary(limit=20)
+    ev_status = request.args.get('status', 'all').strip()
+    ev_category = request.args.get('category', 'all').strip()
+    ev_q = request.args.get('q', '').strip()[:120]
+    ev_date_from = request.args.get('date_from', '').strip()[:10]
+    ev_date_to = request.args.get('date_to', '').strip()[:10]
+    ev_page = positive_query_int('page')
+    events_page = PushNotificationEvent.list_events(
+        status=ev_status,
+        category=ev_category,
+        q=ev_q,
+        date_from=ev_date_from,
+        date_to=ev_date_to,
+        page=ev_page,
+        per_page=10,
+    )
+    monitoring = PushNotificationEvent.get_monitoring_summary()
+    admin_prefs = AdminPushPreference.get_for_admin(admin['id'])
     return render_template(
         'admin/notifications.html',
         admin=admin,
         notifications=notifications,
         unread_count=unread_count,
         storage_cleanup=storage_cleanup,
+        events_page=events_page,
+        monitoring=monitoring,
+        admin_prefs=admin_prefs,
+        ev_status=ev_status,
+        ev_category=ev_category,
+        ev_q=ev_q,
+        ev_date_from=ev_date_from,
+        ev_date_to=ev_date_to,
+        get_category_label=get_category_label,
     )
+
+
+@admin_bp.route('/notifications/<int:event_id>')
+@admin_required
+def admin_notification_detail(event_id):
+    """Inspect a push notification event, attempt timeline, and retry state."""
+    admin = get_current_admin()
+    event, attempts = PushNotificationEvent.get_by_id(event_id)
+    if not event:
+        flash('Notification event not found.', 'warning')
+        return redirect(url_for('admin.admin_notifications_page'))
+    return render_template(
+        'admin/notification_detail.html',
+        admin=admin,
+        event=event,
+        attempts=attempts,
+        category_label=get_category_label(event.get('category'), 'en'),
+        validated_url=sanitize_target_url(event.get('url')),
+    )
+
+
+@admin_bp.route('/api/notifications/events/<int:event_id>/retry', methods=['POST'])
+@admin_required
+@csrf_protect
+def admin_retry_push_event(event_id):
+    """Safely retry a failed or deferred push notification without duplicating active sends."""
+    result = retry_push_event(event_id)
+    if result is None:
+        return jsonify({
+            'success': False,
+            'message': 'Event is already accepted, processing, cancelled, or exhausted.',
+        }), 409
+    return jsonify({
+        'success': True,
+        'result': result,
+        'message': 'Retry attempt completed.',
+    })
+
+
+@admin_bp.route('/api/notifications/schedule', methods=['POST'])
+@admin_required
+@csrf_protect
+def admin_schedule_push_notification():
+    """Schedule a future Web Push / Inbox notification with strict timezone and URL validation."""
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    payload = request.get_json(silent=True) or {}
+    title = str(payload.get('title') or '').strip()[:120]
+    body = str(payload.get('body') or '').strip()[:220]
+    if not title or not body:
+        return jsonify({'success': False, 'message': 'Title and message body are required.'}), 400
+
+    audience_type = str(payload.get('audience_type') or 'user').strip().lower()
+    if audience_type not in ('user', 'admin', 'all'):
+        return jsonify({'success': False, 'message': 'Invalid audience type.'}), 400
+
+    priority = str(payload.get('priority') or 'normal').strip().lower()
+    if priority not in ('high', 'normal', 'low'):
+        return jsonify({'success': False, 'message': 'Invalid priority level.'}), 400
+
+    language = normalize_language(payload.get('language', 'en'))
+    raw_url = str(payload.get('url') or '/notifications').strip()
+    if not raw_url.startswith('/') or raw_url.startswith('//'):
+        return jsonify({'success': False, 'message': 'Destination URL must be an approved internal path.'}), 400
+    safe_url = sanitize_target_url(raw_url)
+
+    tz_name = str(payload.get('timezone') or 'Asia/Kolkata').strip()[:64]
+    try:
+        tz = ZoneInfo(tz_name)
+    except (ZoneInfoNotFoundError, Exception):
+        return jsonify({'success': False, 'message': 'Invalid IANA timezone identifier.'}), 400
+
+    raw_scheduled = str(payload.get('scheduled_for') or '').strip()
+    if not raw_scheduled:
+        return jsonify({'success': False, 'message': 'Scheduled date and time are required.'}), 400
+    try:
+        parsed_dt = datetime.fromisoformat(raw_scheduled.replace('Z', '+00:00'))
+    except ValueError:
+        return jsonify({'success': False, 'message': 'Invalid scheduled datetime format.'}), 400
+
+    local_dt = parsed_dt.replace(tzinfo=tz) if parsed_dt.tzinfo is None else parsed_dt.astimezone(tz)
+    now_local = datetime.now(tz)
+    if local_dt <= now_local - timedelta(seconds=5):
+        return jsonify({'success': False, 'message': 'Scheduled time must be in the future.'}), 400
+
+    server_scheduled = local_dt.astimezone().replace(tzinfo=None)
+    visuals = PUSH_EVENT_VISUALS['announcement']
+    event_key = f"sched:{int(session['admin_id'])}:{secrets.token_hex(8)}"
+    event_id, _ = PushNotificationEvent.create_or_get(
+        event_key=event_key,
+        audience_type=audience_type,
+        category='scheduled',
+        priority=priority,
+        language=language,
+        title=title,
+        body=body,
+        url=safe_url,
+        tag=f'scheduled-{event_key[-8:]}',
+        icon=visuals['icon'],
+        badge=DEFAULT_PUSH_BADGE,
+        image=visuals['image'],
+        actions=get_quick_actions('scheduled', language),
+        status=PushNotificationEvent.STATUS_SCHEDULED,
+        scheduled_for=server_scheduled,
+        timezone_name=tz_name,
+        max_attempts=int(getattr(Config, 'PUSH_EVENT_MAX_ATTEMPTS', 4) or 4),
+        created_by_admin_id=int(session['admin_id']),
+    )
+    return jsonify({
+        'success': True,
+        'event_id': event_id,
+        'status': PushNotificationEvent.STATUS_SCHEDULED,
+        'message': f'Notification scheduled ({tz_name}).',
+    })
+
+
+@admin_bp.route('/api/notifications/scheduled/<int:event_id>/cancel', methods=['POST'])
+@admin_required
+@csrf_protect
+def admin_cancel_scheduled_notification(event_id):
+    """Cancel a scheduled or quiet-hours-deferred notification before dispatch."""
+    cancelled = PushNotificationEvent.cancel_scheduled(event_id)
+    if not cancelled:
+        return jsonify({
+            'success': False,
+            'message': 'Scheduled notification could not be cancelled (already sent or cancelled).',
+        }), 409
+    return jsonify({'success': True, 'message': 'Scheduled notification cancelled.'})
+
+
+@admin_bp.route('/api/notifications/process-due', methods=['POST'])
+@admin_required
+@csrf_protect
+def admin_process_due_notifications():
+    """Admin-triggered concurrency-safe sweep for due scheduled/retry push & B2 jobs."""
+    push_summary = PushNotificationEvent.process_due(limit=50)
+    b2_summary = StorageDeletionQueue.process_pending(limit=25)
+    return jsonify({
+        'success': True,
+        'push': push_summary,
+        'b2': b2_summary,
+        'message': 'Due notification and cleanup queues processed.',
+    })
 
 
 @admin_bp.route('/api/notifications')
@@ -1626,6 +1805,12 @@ def admin_push_config():
         row['endpoint_hash'] for row in devices
         if row.get('is_active') and row.get('endpoint_hash')
     ]
+    device_token = read_push_token_cookie(request, PUSH_DEVICE_COOKIE_NAME)
+    device_subscribed = bool(
+        device_token
+        and own_hashes
+        and PushOnboardingState.is_device_completed(principal_key, device_token)
+    )
     response = jsonify({
         'success': True,
         'configured': is_web_push_configured(),
@@ -1638,6 +1823,7 @@ def admin_push_config():
         'preferences': AdminPushPreference.get_for_admin(admin_id),
         'is_dismissed': is_dismissed,
         'dismissed_until': dismissed_until,
+        'device_subscribed': device_subscribed,
     })
     response.headers['Cache-Control'] = 'no-store'
     return response
@@ -1694,14 +1880,20 @@ def admin_push_subscribe():
         device_name=device_name,
         user_agent=request.headers.get('User-Agent', ''),
     )
+    device_token = read_push_token_cookie(request, PUSH_DEVICE_COOKIE_NAME) or secrets.token_urlsafe(24)
     PushOnboardingState.clear(principal_key)
-    return jsonify({
+    PushOnboardingState.mark_device_completed(principal_key, device_token)
+    response = jsonify({
         'success': True,
         'subscription_id': sub_id,
         'device_name': device_name,
         'endpoint_hash': PushSubscription.hash_value(sub_data['endpoint']),
+        'device_subscribed': True,
         'message': 'Admin notifications enabled for this device.',
     })
+    cookie_secure = bool(current_app.config.get('SESSION_COOKIE_SECURE', False))
+    set_push_token_cookie(response, PUSH_DEVICE_COOKIE_NAME, device_token, secure=cookie_secure)
+    return response
 
 
 @admin_bp.route('/api/push/unsubscribe', methods=['POST'])
@@ -1711,11 +1903,14 @@ def admin_push_unsubscribe():
     """Disable admin push notifications for the active browser endpoint or account."""
     payload = request.get_json(silent=True) or {}
     endpoint = str(payload.get('endpoint') or '').strip() or None
+    admin_id = int(session['admin_id'])
     changed = PushSubscription.disable_for_owner_endpoint(
         PushSubscription.TYPE_ADMIN,
         endpoint=endpoint,
-        admin_id=int(session['admin_id']),
+        admin_id=admin_id,
     )
+    device_token = read_push_token_cookie(request, PUSH_DEVICE_COOKIE_NAME)
+    PushOnboardingState.clear_device_completed(f'admin:{admin_id}', device_token)
     return jsonify({'success': True, 'disabled': changed})
 
 
@@ -1724,13 +1919,21 @@ def admin_push_unsubscribe():
 @csrf_protect
 def admin_push_remove_device(subscription_id):
     """Remove a specific push device owned by the current admin."""
+    admin_id = int(session['admin_id'])
     removed = PushSubscription.remove_for_owner(
         PushSubscription.TYPE_ADMIN,
         subscription_id,
-        admin_id=int(session['admin_id']),
+        admin_id=admin_id,
     )
     if not removed:
         return jsonify({'success': False, 'message': 'Push device not found.'}), 404
+    payload = request.get_json(silent=True) or {}
+    device_token = read_push_token_cookie(request, PUSH_DEVICE_COOKIE_NAME)
+    remaining_active = PushSubscription.list_for_owner(
+        PushSubscription.TYPE_ADMIN, admin_id=admin_id, active_only=True
+    )
+    if bool(payload.get('is_current_device')) or not remaining_active:
+        PushOnboardingState.clear_device_completed(f'admin:{admin_id}', device_token)
     return jsonify({'success': True, 'message': 'Admin push device removed.'})
 
 

@@ -2,6 +2,7 @@
     'use strict';
 
     var SESSION_SEEN_PREFIX = 'studyhub_push_seen_';
+    var SUBSCRIBED_KEY_PREFIX = 'studyhub_push_sub_';
     var LAST_PRINCIPAL_KEY = 'studyhub_push_last_principal';
 
     function csrfToken() {
@@ -256,20 +257,137 @@
         function safeSessionRemove(key) {
             try { window.sessionStorage.removeItem(key); } catch (_e) {}
         }
+        function safeLocalGet(key) {
+            try { return window.localStorage ? window.localStorage.getItem(key) : null; } catch (_e) { return null; }
+        }
+        function safeLocalSet(key, val) {
+            try { if (window.localStorage) window.localStorage.setItem(key, val); } catch (_e) {}
+        }
+        function safeLocalRemove(key) {
+            try { if (window.localStorage) window.localStorage.removeItem(key); } catch (_e) {}
+        }
 
-        function getBrowserSubscription() {
-            var support = detectPushSupport();
-            if (!support.hasServiceWorker || !support.hasPushManager) {
-                return Promise.resolve(null);
-            }
-            return navigator.serviceWorker.getRegistration('/').then(function (reg) {
-                if (reg && reg.pushManager) {
-                    return reg.pushManager.getSubscription();
+        function withTimeout(promise, ms) {
+            return new Promise(function (resolve) {
+                var settled = false;
+                var timer = window.setTimeout(function () {
+                    if (!settled) {
+                        settled = true;
+                        resolve(null);
+                    }
+                }, ms);
+                Promise.resolve(promise).then(function (val) {
+                    if (!settled) {
+                        settled = true;
+                        if (typeof window.clearTimeout === 'function') window.clearTimeout(timer);
+                        resolve(val);
+                    }
+                }).catch(function () {
+                    if (!settled) {
+                        settled = true;
+                        if (typeof window.clearTimeout === 'function') window.clearTimeout(timer);
+                        resolve(null);
+                    }
+                });
+            });
+        }
+
+        function resolveServiceWorkerRegistration(allowRegister) {
+            var sw = navigator.serviceWorker;
+            if (!sw) return Promise.resolve(null);
+            var lookup = typeof sw.getRegistration === 'function'
+                ? sw.getRegistration('/').catch(function () { return null; })
+                : Promise.resolve(null);
+
+            return lookup.then(function (reg) {
+                if (reg) return reg;
+                if (typeof sw.getRegistration === 'function') {
+                    return sw.getRegistration().catch(function () { return null; });
+                }
+                return null;
+            }).then(function (reg) {
+                if (reg || typeof sw.getRegistrations !== 'function') return reg;
+                return sw.getRegistrations().then(function (regs) {
+                    if (!Array.isArray(regs) || !regs.length) return null;
+                    for (var i = 0; i < regs.length; i += 1) {
+                        if (regs[i] && regs[i].pushManager) return regs[i];
+                    }
+                    return regs[0] || null;
+                }).catch(function () { return null; });
+            }).then(function (reg) {
+                if (reg) return reg;
+                if (allowRegister && typeof sw.register === 'function') {
+                    return sw.register('/service-worker.js', { scope: '/' })
+                        .then(function () {
+                            return (sw.ready && typeof sw.ready.then === 'function')
+                                ? withTimeout(sw.ready, 1200)
+                                : null;
+                        })
+                        .catch(function () { return null; });
+                }
+                if (sw.ready && typeof sw.ready.then === 'function') {
+                    return withTimeout(sw.ready, 600);
                 }
                 return null;
             }).catch(function () {
                 return null;
             });
+        }
+
+        function getBrowserSubscription(allowRegister) {
+            var support = detectPushSupport();
+            if (!support.hasServiceWorker || !support.hasPushManager) {
+                return Promise.resolve({ reg: null, sub: null });
+            }
+            return resolveServiceWorkerRegistration(Boolean(allowRegister)).then(function (reg) {
+                if (!reg || !reg.pushManager || typeof reg.pushManager.getSubscription !== 'function') {
+                    return { reg: reg || null, sub: null };
+                }
+                return reg.pushManager.getSubscription().then(function (sub) {
+                    return { reg: reg, sub: sub || null };
+                }).catch(function () {
+                    return { reg: reg, sub: null };
+                });
+            }).catch(function () {
+                return { reg: null, sub: null };
+            });
+        }
+
+        function computeDeviceSubscribed(config, reg, sub, endpointHash, perm) {
+            var ownHashes = (config && Array.isArray(config.own_endpoint_hashes))
+                ? config.own_endpoint_hashes : [];
+            var principalKey = config && config.principal_key ? String(config.principal_key) : '';
+            var matchesLiveSub = Boolean(sub && endpointHash && ownHashes.indexOf(endpointHash) !== -1);
+
+            if (matchesLiveSub) {
+                if (principalKey) {
+                    safeLocalSet(SUBSCRIBED_KEY_PREFIX + principalKey, endpointHash);
+                }
+                return true;
+            }
+
+            if (sub && endpointHash && ownHashes.indexOf(endpointHash) === -1) {
+                if (principalKey) {
+                    safeLocalRemove(SUBSCRIBED_KEY_PREFIX + principalKey);
+                }
+                return false;
+            }
+
+            if (reg && !sub) {
+                if (principalKey) {
+                    safeLocalRemove(SUBSCRIBED_KEY_PREFIX + principalKey);
+                }
+                return false;
+            }
+
+            if (perm === 'granted' && ownHashes.length > 0) {
+                var storedHash = principalKey ? safeLocalGet(SUBSCRIBED_KEY_PREFIX + principalKey) : null;
+                var matchesStored = Boolean(storedHash && ownHashes.indexOf(storedHash) !== -1);
+                if (Boolean(config && config.device_subscribed) || matchesStored) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         function setBannerMessage(text, tone) {
@@ -306,12 +424,14 @@
             bannerEl.setAttribute('aria-hidden', 'true');
         }
 
-        function renderSettingsPanels(config, sub, endpointHash) {
+        function renderSettingsPanels(config, sub, endpointHash, isDeviceSubscribedOverride) {
             if (!settingsPanels.length) return;
             var support = detectPushSupport();
             var perm = support.hasNotification ? window.Notification.permission : 'unsupported';
             var ownHashes = (config && Array.isArray(config.own_endpoint_hashes)) ? config.own_endpoint_hashes : [];
-            var isThisDeviceSubscribed = Boolean(sub && endpointHash && ownHashes.indexOf(endpointHash) !== -1);
+            var isThisDeviceSubscribed = typeof isDeviceSubscribedOverride === 'boolean'
+                ? isDeviceSubscribedOverride
+                : Boolean(sub && endpointHash && ownHashes.indexOf(endpointHash) !== -1);
             var devices = (config && Array.isArray(config.devices)) ? config.devices : [];
 
             settingsPanels.forEach(function (panel) {
@@ -393,7 +513,7 @@
                             var stateEl = document.createElement('div');
                             stateEl.className = 'text-muted font-mono';
                             stateEl.style.fontSize = '0.74rem';
-                            stateEl.textContent = (dev.is_active ? 'Active' : 'Disabled');
+                            stateEl.textContent = dev.health_status || (dev.is_active ? 'Active' : 'Disabled');
                             meta.appendChild(nameEl);
                             meta.appendChild(stateEl);
 
@@ -413,17 +533,21 @@
                 }
 
                 if (config && config.preferences) {
-                    panel.querySelectorAll('[data-push-pref]').forEach(function (checkbox) {
-                        var field = checkbox.dataset.pushPref;
-                        if (Object.prototype.hasOwnProperty.call(config.preferences, field)) {
-                            checkbox.checked = Boolean(config.preferences[field]);
+                    panel.querySelectorAll('[data-push-pref]').forEach(function (inputEl) {
+                        var field = inputEl.dataset.pushPref;
+                        if (!Object.prototype.hasOwnProperty.call(config.preferences, field)) return;
+                        if (inputEl.type === 'checkbox') {
+                            inputEl.checked = Boolean(config.preferences[field]);
+                        } else if (config.preferences[field] !== null && config.preferences[field] !== undefined) {
+                            inputEl.value = String(config.preferences[field]);
                         }
                     });
                 }
             });
         }
 
-        function refreshPushState() {
+        function refreshPushState(options) {
+            var opts = options || {};
             return fetch(configUrl, {
                 method: 'GET',
                 credentials: 'same-origin',
@@ -443,34 +567,47 @@
                 }
                 safeSessionSet(LAST_PRINCIPAL_KEY, config.principal_key || 'guest');
 
-                return getBrowserSubscription().then(function (sub) {
+                var support = detectPushSupport();
+                var perm = support.hasNotification ? window.Notification.permission : 'default';
+                return getBrowserSubscription(perm === 'granted').then(function (res) {
+                    var reg = res ? res.reg : null;
+                    var sub = res ? res.sub : null;
                     currentBrowserSub = sub;
                     if (!sub || !sub.endpoint) {
                         currentEndpointHash = null;
-                        return { config: config, sub: null, hash: null };
+                        return { config: config, reg: reg, sub: null, hash: null };
                     }
                     return sha256Hex(sub.endpoint).then(function (hash) {
                         currentEndpointHash = hash;
-                        return { config: config, sub: sub, hash: hash };
+                        return { config: config, reg: reg, sub: sub, hash: hash };
                     });
                 });
             })
             .then(function (state) {
                 if (!state) return;
-                renderSettingsPanels(state.config, state.sub, state.hash);
+                var support = detectPushSupport();
+                var perm = support.hasNotification ? window.Notification.permission : 'default';
+                var alreadySubscribed = computeDeviceSubscribed(
+                    state.config, state.reg, state.sub, state.hash, perm
+                );
+                renderSettingsPanels(state.config, state.sub, state.hash, alreadySubscribed);
 
                 if (!pushEligible || !bannerEl || !state.config.configured) return;
 
-                var support = detectPushSupport();
-                var perm = support.hasNotification ? window.Notification.permission : 'default';
-                if (perm === 'denied') return;
+                if (perm === 'denied') {
+                    hideBanner();
+                    return;
+                }
 
-                var ownHashes = Array.isArray(state.config.own_endpoint_hashes)
-                    ? state.config.own_endpoint_hashes : [];
-                var alreadySubscribed = Boolean(state.sub && state.hash && ownHashes.indexOf(state.hash) !== -1);
+                if (alreadySubscribed || state.config.is_dismissed) {
+                    hideBanner();
+                    return;
+                }
+
+                if (opts.skipBanner) return;
+
                 var seenInSession = safeSessionGet(SESSION_SEEN_PREFIX + state.config.principal_key) === '1';
-
-                if (!alreadySubscribed && !state.config.is_dismissed && !seenInSession) {
+                if (!seenInSession) {
                     showBanner(state.config.principal_key);
                 }
             })
@@ -547,6 +684,10 @@
                     });
                 })
                 .then(function (data) {
+                    var activePrincipal = (cachedConfig && cachedConfig.principal_key) ? String(cachedConfig.principal_key) : '';
+                    if (activePrincipal && data && data.endpoint_hash) {
+                        safeLocalSet(SUBSCRIBED_KEY_PREFIX + activePrincipal, String(data.endpoint_hash));
+                    }
                     feedbackCb(data.message || 'Notifications enabled for this device!', 'success');
                     refreshPushState();
                     if (bannerEl && !bannerEl.hidden) {
@@ -583,8 +724,15 @@
             })
             .then(function (resp) { return resp.json(); })
             .then(function () {
+                var activePrincipal = (cachedConfig && cachedConfig.principal_key) ? String(cachedConfig.principal_key) : '';
+                if (activePrincipal) {
+                    safeLocalRemove(SUBSCRIBED_KEY_PREFIX + activePrincipal);
+                    safeSessionRemove(SESSION_SEEN_PREFIX + activePrincipal);
+                }
+                currentBrowserSub = null;
+                currentEndpointHash = null;
                 feedbackCb('Notifications disabled on this device.', 'secondary');
-                refreshPushState();
+                refreshPushState({ skipBanner: true });
             })
             .catch(function () {
                 feedbackCb('Could not disable notifications right now.', 'danger');
@@ -606,10 +754,21 @@
                     method: 'POST',
                     credentials: 'same-origin',
                     headers: requestHeaders(false, true),
-                    body: JSON.stringify({})
+                    body: JSON.stringify({ is_current_device: Boolean(isCurrentDevice) })
                 });
             })
-            .then(function () { refreshPushState(); })
+            .then(function () {
+                if (isCurrentDevice) {
+                    var activePrincipal = (cachedConfig && cachedConfig.principal_key) ? String(cachedConfig.principal_key) : '';
+                    if (activePrincipal) {
+                        safeLocalRemove(SUBSCRIBED_KEY_PREFIX + activePrincipal);
+                        safeSessionRemove(SESSION_SEEN_PREFIX + activePrincipal);
+                    }
+                    currentBrowserSub = null;
+                    currentEndpointHash = null;
+                }
+                refreshPushState({ skipBanner: Boolean(isCurrentDevice) });
+            })
             .catch(function () {});
         }
 
@@ -671,8 +830,11 @@
             if (savePrefsBtn && preferencesUrl) {
                 savePrefsBtn.addEventListener('click', function () {
                     var prefsPayload = {};
-                    panel.querySelectorAll('[data-push-pref]').forEach(function (checkbox) {
-                        prefsPayload[checkbox.dataset.pushPref] = Boolean(checkbox.checked);
+                    panel.querySelectorAll('[data-push-pref]').forEach(function (inputEl) {
+                        var field = inputEl.dataset.pushPref;
+                        prefsPayload[field] = inputEl.type === 'checkbox'
+                            ? Boolean(inputEl.checked)
+                            : String(inputEl.value || '').trim();
                     });
                     if (prefsStatus) {
                         prefsStatus.textContent = 'Saving...';
@@ -768,6 +930,111 @@
                     }).then(function (r) {
                         if (r.ok) window.location.reload();
                     }).catch(function () {});
+                });
+            }
+
+            // Admin Delivery Retry, Scheduled Notification & Queue Sweep Actions
+            var centerStatusEl = document.getElementById('adminCenterActionStatus');
+            document.querySelectorAll('[data-retry-event-url]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    btn.disabled = true;
+                    fetch(btn.dataset.retryEventUrl, {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: requestHeaders(false, true),
+                        body: '{}'
+                    })
+                    .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+                    .then(function (res) {
+                        if (centerStatusEl) {
+                            centerStatusEl.textContent = (res.data && res.data.message) || 'Updated.';
+                            centerStatusEl.className = 'small font-mono mb-3 ' + (res.ok ? 'text-success' : 'text-warning');
+                        }
+                        if (res.ok) window.setTimeout(function () { window.location.reload(); }, 600);
+                        else btn.disabled = false;
+                    })
+                    .catch(function () { btn.disabled = false; });
+                });
+            });
+
+            document.querySelectorAll('[data-cancel-scheduled-url]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    btn.disabled = true;
+                    fetch(btn.dataset.cancelScheduledUrl, {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: requestHeaders(false, true),
+                        body: '{}'
+                    })
+                    .then(function (r) { return r.json(); })
+                    .then(function (d) {
+                        if (centerStatusEl) {
+                            centerStatusEl.textContent = (d && d.message) || 'Cancelled.';
+                            centerStatusEl.className = 'small font-mono mb-3 text-info';
+                        }
+                        window.setTimeout(function () { window.location.reload(); }, 500);
+                    })
+                    .catch(function () { btn.disabled = false; });
+                });
+            });
+
+            var runDueBtn = document.getElementById('adminRunDueJobsBtn');
+            if (runDueBtn && runDueBtn.dataset.processUrl) {
+                runDueBtn.addEventListener('click', function () {
+                    runDueBtn.disabled = true;
+                    fetch(runDueBtn.dataset.processUrl, {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: requestHeaders(false, true),
+                        body: '{}'
+                    })
+                    .then(function (r) { return r.json(); })
+                    .then(function (d) {
+                        if (centerStatusEl) {
+                            centerStatusEl.textContent = (d && d.message) || 'Queues processed.';
+                            centerStatusEl.className = 'small font-mono mb-3 text-success';
+                        }
+                        window.setTimeout(function () { window.location.reload(); }, 600);
+                    })
+                    .catch(function () { runDueBtn.disabled = false; });
+                });
+            }
+
+            var scheduleForm = document.getElementById('adminSchedulePushForm');
+            if (scheduleForm && scheduleForm.dataset.scheduleUrl) {
+                scheduleForm.addEventListener('submit', function (ev) {
+                    ev.preventDefault();
+                    var feedback = document.getElementById('scheduleFormFeedback');
+                    var payload = {
+                        title: (scheduleForm.querySelector('[name="title"]') || {}).value || '',
+                        body: (scheduleForm.querySelector('[name="body"]') || {}).value || '',
+                        audience_type: (scheduleForm.querySelector('[name="audience_type"]') || {}).value || 'user',
+                        priority: (scheduleForm.querySelector('[name="priority"]') || {}).value || 'normal',
+                        language: (scheduleForm.querySelector('[name="language"]') || {}).value || 'en',
+                        url: (scheduleForm.querySelector('[name="url"]') || {}).value || '/notifications',
+                        scheduled_for: (scheduleForm.querySelector('[name="scheduled_for"]') || {}).value || '',
+                        timezone: (scheduleForm.querySelector('[name="timezone"]') || {}).value || 'Asia/Kolkata'
+                    };
+                    fetch(scheduleForm.dataset.scheduleUrl, {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: requestHeaders(false, true),
+                        body: JSON.stringify(payload)
+                    })
+                    .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+                    .then(function (res) {
+                        if (feedback) {
+                            feedback.textContent = (res.data && res.data.message) || '';
+                            feedback.className = 'small mt-2 mb-0 ' + (res.ok ? 'text-success' : 'text-danger');
+                        }
+                        if (res.ok) window.setTimeout(function () { window.location.reload(); }, 600);
+                    })
+                    .catch(function () {
+                        if (feedback) {
+                            feedback.textContent = 'Could not schedule notification.';
+                            feedback.className = 'small mt-2 mb-0 text-danger';
+                        }
+                    });
                 });
             }
 

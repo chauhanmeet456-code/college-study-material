@@ -71,6 +71,7 @@ class EmailDeliveryResult:
         exception_type=None,
         status_code=None,
         message_id=None,
+        error_reason=None,
     ):
         self.status = status
         self.retryable = retryable
@@ -78,6 +79,7 @@ class EmailDeliveryResult:
         self.exception_type = exception_type
         self.status_code = status_code
         self.message_id = message_id
+        self.error_reason = error_reason
 
     @property
     def accepted_by_api(self):
@@ -217,6 +219,29 @@ def _extract_http_error_details(exc):
             reason = ''
             message = ''
     return status, _sanitize_log_text(reason, max_len=80), _sanitize_log_text(message, max_len=240)
+
+
+def _extract_refresh_error_details(exc):
+    """Return sanitized (error_reason, error_message) from a Google RefreshError."""
+    reason = ''
+    message = ''
+    args = getattr(exc, 'args', ()) or ()
+    if len(args) >= 2 and isinstance(args[1], dict):
+        reason = str(args[1].get('error') or '')
+        message = str(args[1].get('error_description') or args[1].get('error') or '')
+    if not reason and not message:
+        raw = str(exc or '')
+        if ':' in raw:
+            head, tail = raw.split(':', 1)
+            head_clean = head.strip()
+            if head_clean and ' ' not in head_clean:
+                reason = head_clean
+                message = tail.strip()
+            else:
+                message = raw
+        else:
+            message = raw
+    return _sanitize_log_text(reason, max_len=80), _sanitize_log_text(message, max_len=240)
 
 
 class GmailEmailService:
@@ -421,8 +446,10 @@ class GmailEmailService:
         error_reason=None,
         error_message=None,
     ):
+        clean_reason = _sanitize_log_text(error_reason, max_len=80) or None
+        clean_message = _sanitize_log_text(error_message, max_len=240) or None
         elapsed = time.monotonic() - start
-        if error_reason or error_message:
+        if clean_reason or clean_message:
             _logger.warning(
                 'Gmail API phase=%s outcome=failure status=%s elapsed=%.3fs exception=%s retry=%s reason=%s message=%s',
                 phase,
@@ -430,8 +457,8 @@ class GmailEmailService:
                 elapsed,
                 type(exc).__name__,
                 'yes' if retryable else 'no',
-                error_reason or 'none',
-                error_message or 'none',
+                clean_reason or 'none',
+                clean_message or 'none',
             )
         else:
             _logger.warning(
@@ -449,6 +476,7 @@ class GmailEmailService:
                 phase=phase,
                 exception_type=type(exc).__name__,
                 status_code=status_code,
+                error_reason=clean_reason,
             ),
             retryable,
             phase,
@@ -559,8 +587,10 @@ class GmailEmailService:
             )
 
         except RefreshError as exc:
+            reason, message = _extract_refresh_error_details(exc)
             return GmailEmailService._failure_result(
                 start, 'auth', exc, retryable=False, status_code=401,
+                error_reason=reason, error_message=message,
             )
         except HttpError as exc:
             status_code, reason, message = _extract_http_error_details(exc)

@@ -1,0 +1,94 @@
+{% extends "admin/base.html" %}
+{% block title %}Push Event #{{ event.id }} - StudyHub Admin{% endblock %}
+{% block page_title %}Notification Event Detail{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 pb-2 border-bottom gap-2">
+  <div>
+    <a href="{{ url_for('admin.admin_notifications_page') }}" class="btn btn-outline-secondary btn-sm mb-2">
+      <i class="fas fa-arrow-left me-1" aria-hidden="true"></i>Back to Notification Center
+    </a>
+    <h1 class="font-serif fw-normal mb-0" style="font-size: 1.85rem;">{{ event.title }}</h1>
+  </div>
+  <div class="d-flex gap-2">
+    {% if event.status in ['failed', 'partial_failure', 'deferred_quiet_hours'] and event.attempt < event.max_attempts %}
+    <button type="button" class="btn btn-warning btn-sm" data-retry-event-url="{{ url_for('admin.admin_retry_push_event', event_id=event.id) }}">
+      <i class="fas fa-redo me-1" aria-hidden="true"></i>Retry Delivery
+    </button>
+    {% endif %}
+    {% if event.status in ['scheduled', 'deferred_quiet_hours', 'pending'] %}
+    <button type="button" class="btn btn-outline-danger btn-sm" data-cancel-scheduled-url="{{ url_for('admin.admin_cancel_scheduled_notification', event_id=event.id) }}">
+      <i class="fas fa-ban me-1" aria-hidden="true"></i>Cancel Event
+    </button>
+    {% endif %}
+  </div>
+</div>
+
+<p class="small font-mono mb-3" id="adminCenterActionStatus" role="status" aria-live="polite"></p>
+
+<div class="row g-4">
+  <div class="col-lg-6">
+    <div class="card mb-4">
+      <div class="card-header py-3">
+        <span class="fw-semibold text-secondary small text-uppercase">Event Payload Summary</span>
+      </div>
+      <div class="card-body p-4">
+        <p class="mb-3">{{ event.body }}</p>
+        {% if event.image %}
+        <div class="mb-3">
+          <img src="{{ event.image }}" alt="Notification hero preview" class="img-fluid rounded border" style="max-height: 200px;">
+        </div>
+        {% endif %}
+        <dl class="row small mb-0">
+          <dt class="col-sm-4 text-muted">Status</dt>
+          <dd class="col-sm-8 font-mono">{{ event.status }}</dd>
+          <dt class="col-sm-4 text-muted">Audience / Category</dt>
+          <dd class="col-sm-8 font-mono">{{ event.audience_type }} / {{ category_label }}</dd>
+          <dt class="col-sm-4 text-muted">Priority / Lang</dt>
+          <dd class="col-sm-8 font-mono">{{ event.priority }} / {{ event.language }}</dd>
+          <dt class="col-sm-4 text-muted">Destination</dt>
+          <dd class="col-sm-8 font-mono"><a href="{{ validated_url }}">{{ validated_url }}</a></dd>
+          <dt class="col-sm-4 text-muted">Created / Sent</dt>
+          <dd class="col-sm-8 font-mono">{{ event.created_at|format_datetime }} {% if event.sent_at %}&rarr; {{ event.sent_at|format_datetime }}{% endif %}</dd>
+          <dt class="col-sm-4 text-muted">Gateway Telemetry</dt>
+          <dd class="col-sm-8 font-mono">Accepted: {{ event.accepted_count }} | Failed: {{ event.failed_count }} | Expired: {{ event.expired_removed_count }}</dd>
+          {% if event.last_error %}
+          <dt class="col-sm-4 text-danger">Last Safe Error</dt>
+          <dd class="col-sm-8 text-danger font-mono">{{ event.last_error }}</dd>
+          {% endif %}
+        </dl>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card">
+      <div class="card-header py-3">
+        <span class="fw-semibold text-secondary small text-uppercase">Delivery Attempt History</span>
+      </div>
+      <div class="list-group list-group-flush">
+        {% for att in attempts %}
+        <div class="list-group-item p-3">
+          <div class="d-flex justify-content-between align-items-center mb-1">
+            <span class="small fw-semibold">{{ att.device_name }}</span>
+            <span class="badge font-mono {% if att.status == 'provider_accepted' %}bg-success bg-opacity-10 text-success{% elif att.status == 'failed' %}bg-danger bg-opacity-10 text-danger{% else %}bg-warning bg-opacity-10 text-warning{% endif %}">
+              {{ att.status }}
+            </span>
+          </div>
+          <div class="small font-mono text-muted" style="font-size: 0.74rem;">
+            Attempt #{{ att.attempt_no }}
+            {% if att.http_status %} &bull; HTTP {{ att.http_status }}{% endif %}
+            &bull; {{ att.attempted_at|format_datetime }}
+            {% if att.error_summary %} &bull; {{ att.error_summary }}{% endif %}
+          </div>
+        </div>
+        {% else %}
+        <div class="p-4 text-center text-muted small">
+          No delivery attempts recorded yet (scheduled or waiting in queue).
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

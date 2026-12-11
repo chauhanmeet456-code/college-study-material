@@ -36,6 +36,7 @@ import time
 import threading
 
 from config import Config
+from models.push_subscription import PushNotificationEvent
 from models.storage_deletion import StorageDeletionQueue
 from utils import notifications as notif_mod
 from utils.database import (
@@ -45,6 +46,7 @@ from utils.database import (
     is_database_unavailable_error,
 )
 from utils.storage import get_storage
+from utils.web_push import is_web_push_configured
 
 log = logging.getLogger('studyhub.notification_worker')
 
@@ -87,6 +89,7 @@ def run_worker(poll_interval=None, max_attempts=None, once=False):
 
     queue_schema_available = True
     storage_schema_available = True
+    push_schema_available = True
     has_real_conn = False
     if Config.RUN_SCHEMA_EXTENSIONS:
         if not ensure_schema_extensions():
@@ -99,6 +102,7 @@ def run_worker(poll_interval=None, max_attempts=None, once=False):
             conn = get_connection()
             queue_schema_available = _has_table(conn, 'pending_notifications')
             storage_schema_available = _has_table(conn, 'pending_storage_deletions')
+            push_schema_available = _has_table(conn, 'push_notification_events')
             has_real_conn = hasattr(conn, 'cursor')
         except Exception as exc:
             if not is_database_unavailable_error(exc):
@@ -112,7 +116,7 @@ def run_worker(poll_interval=None, max_attempts=None, once=False):
             if conn is not None:
                 conn.close()
 
-        if not (queue_schema_available or storage_schema_available):
+        if not (queue_schema_available or storage_schema_available or push_schema_available):
             log.error(
                 'Notification queue schema is unavailable; startup schema '
                 'extensions are disabled.'
@@ -121,7 +125,12 @@ def run_worker(poll_interval=None, max_attempts=None, once=False):
 
     mail_configured = notif_mod.OTPManager.is_configured()
     b2_configured = get_storage().is_configured
-    if not mail_configured and not (b2_configured and storage_schema_available and has_real_conn):
+    push_configured = is_web_push_configured()
+    if (
+        not mail_configured
+        and not (b2_configured and storage_schema_available and has_real_conn)
+        and not (push_configured and push_schema_available and has_real_conn)
+    ):
         log.warning(
             'Gmail API is not configured (GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET / '
             'GMAIL_REFRESH_TOKEN / GMAIL_SENDER_EMAIL missing). '
@@ -155,6 +164,16 @@ def run_worker(poll_interval=None, max_attempts=None, once=False):
                         b2_summary['deleted'],
                         b2_summary['failed'],
                         b2_summary['exhausted'],
+                    )
+            if push_configured and push_schema_available and has_real_conn:
+                push_summary = PushNotificationEvent.process_due(limit=50)
+                if push_summary.get('claimed'):
+                    log.info(
+                        'Push sweep: claimed=%d dispatched=%d failed=%d deferred=%d',
+                        push_summary['claimed'],
+                        push_summary['dispatched'],
+                        push_summary['failed'],
+                        push_summary['deferred'],
                     )
         except Exception as exc:
             # A single failed sweep must not kill the worker.

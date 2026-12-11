@@ -380,11 +380,43 @@ CREATE TABLE IF NOT EXISTS admin_notifications (
     message TEXT NOT NULL,
     link VARCHAR(500) DEFAULT NULL,
     dedupe_key VARCHAR(180) DEFAULT NULL,
+    category VARCHAR(40) NOT NULL DEFAULT 'system',
+    priority VARCHAR(16) NOT NULL DEFAULT 'normal',
+    push_event_id INTEGER DEFAULT NULL,
     is_read INTEGER NOT NULL DEFAULT 0,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(admin_id, dedupe_key)
 );
+ALTER TABLE admin_notifications ADD COLUMN IF NOT EXISTS category VARCHAR(40) NOT NULL DEFAULT 'system';
+ALTER TABLE admin_notifications ADD COLUMN IF NOT EXISTS priority VARCHAR(16) NOT NULL DEFAULT 'normal';
+ALTER TABLE admin_notifications ADD COLUMN IF NOT EXISTS push_event_id INTEGER DEFAULT NULL;
 CREATE INDEX IF NOT EXISTS idx_admin_notifications_admin_read_created ON admin_notifications(admin_id, is_read, created_at DESC);
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS preferred_language VARCHAR(8) NOT NULL DEFAULT 'en';
+
+CREATE TABLE IF NOT EXISTS user_notifications (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title VARCHAR(255) NOT NULL,
+    message TEXT NOT NULL,
+    link VARCHAR(500) DEFAULT NULL,
+    dedupe_key VARCHAR(180) DEFAULT NULL,
+    category VARCHAR(40) NOT NULL DEFAULT 'system',
+    image_url VARCHAR(300) DEFAULT NULL,
+    is_read INTEGER NOT NULL DEFAULT 0,
+    read_at TIMESTAMP DEFAULT NULL,
+    is_deleted INTEGER NOT NULL DEFAULT 0,
+    deleted_at TIMESTAMP DEFAULT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(user_id, dedupe_key)
+);
+ALTER TABLE user_notifications ADD COLUMN IF NOT EXISTS category VARCHAR(40) NOT NULL DEFAULT 'system';
+ALTER TABLE user_notifications ADD COLUMN IF NOT EXISTS image_url VARCHAR(300) DEFAULT NULL;
+ALTER TABLE user_notifications ADD COLUMN IF NOT EXISTS read_at TIMESTAMP DEFAULT NULL;
+ALTER TABLE user_notifications ADD COLUMN IF NOT EXISTS is_deleted INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE user_notifications ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP DEFAULT NULL;
+CREATE INDEX IF NOT EXISTS idx_user_notifications_user_read_created ON user_notifications(user_id, is_read, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_user_notifications_inbox ON user_notifications(user_id, is_deleted, is_read, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS push_onboarding_state (
     principal_key VARCHAR(96) PRIMARY KEY,
@@ -399,8 +431,75 @@ CREATE TABLE IF NOT EXISTS admin_push_preferences (
     notify_messages INTEGER NOT NULL DEFAULT 1,
     notify_b2_cleanup INTEGER NOT NULL DEFAULT 1,
     notify_content_updates INTEGER NOT NULL DEFAULT 1,
+    notify_subject_published INTEGER NOT NULL DEFAULT 1,
+    notify_material_published INTEGER NOT NULL DEFAULT 1,
+    notify_b2_cleanup_failure INTEGER NOT NULL DEFAULT 1,
+    notify_b2_cleanup_success INTEGER NOT NULL DEFAULT 1,
+    quiet_hours_enabled INTEGER NOT NULL DEFAULT 0,
+    quiet_start VARCHAR(5) NOT NULL DEFAULT '22:00',
+    quiet_end VARCHAR(5) NOT NULL DEFAULT '07:00',
+    timezone VARCHAR(64) NOT NULL DEFAULT 'Asia/Kolkata',
+    language VARCHAR(8) NOT NULL DEFAULT 'en',
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+ALTER TABLE admin_push_preferences ADD COLUMN IF NOT EXISTS notify_subject_published INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE admin_push_preferences ADD COLUMN IF NOT EXISTS notify_material_published INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE admin_push_preferences ADD COLUMN IF NOT EXISTS notify_b2_cleanup_failure INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE admin_push_preferences ADD COLUMN IF NOT EXISTS notify_b2_cleanup_success INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE admin_push_preferences ADD COLUMN IF NOT EXISTS quiet_hours_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE admin_push_preferences ADD COLUMN IF NOT EXISTS quiet_start VARCHAR(5) NOT NULL DEFAULT '22:00';
+ALTER TABLE admin_push_preferences ADD COLUMN IF NOT EXISTS quiet_end VARCHAR(5) NOT NULL DEFAULT '07:00';
+ALTER TABLE admin_push_preferences ADD COLUMN IF NOT EXISTS timezone VARCHAR(64) NOT NULL DEFAULT 'Asia/Kolkata';
+ALTER TABLE admin_push_preferences ADD COLUMN IF NOT EXISTS language VARCHAR(8) NOT NULL DEFAULT 'en';
+
+CREATE TABLE IF NOT EXISTS push_notification_events (
+    id SERIAL PRIMARY KEY,
+    event_key VARCHAR(180) UNIQUE,
+    audience_type VARCHAR(32) NOT NULL DEFAULT 'user',
+    category VARCHAR(40) NOT NULL DEFAULT 'system',
+    priority VARCHAR(16) NOT NULL DEFAULT 'normal',
+    language VARCHAR(8) NOT NULL DEFAULT 'en',
+    title VARCHAR(255) NOT NULL,
+    body TEXT NOT NULL,
+    url VARCHAR(500) NOT NULL DEFAULT '/',
+    tag VARCHAR(80) DEFAULT NULL,
+    icon VARCHAR(300) DEFAULT NULL,
+    badge VARCHAR(300) DEFAULT NULL,
+    image VARCHAR(300) DEFAULT NULL,
+    actions_json TEXT DEFAULT NULL,
+    admin_event_type VARCHAR(40) DEFAULT NULL,
+    target_user_id INTEGER DEFAULT NULL,
+    status VARCHAR(32) NOT NULL DEFAULT 'pending',
+    scheduled_for TIMESTAMP DEFAULT NULL,
+    timezone VARCHAR(64) NOT NULL DEFAULT 'Asia/Kolkata',
+    next_attempt_at TIMESTAMP DEFAULT NULL,
+    claimed_at TIMESTAMP DEFAULT NULL,
+    attempt INTEGER NOT NULL DEFAULT 0,
+    max_attempts INTEGER NOT NULL DEFAULT 4,
+    accepted_count INTEGER NOT NULL DEFAULT 0,
+    failed_count INTEGER NOT NULL DEFAULT 0,
+    expired_removed_count INTEGER NOT NULL DEFAULT 0,
+    last_error VARCHAR(255) DEFAULT NULL,
+    created_by_admin_id INTEGER DEFAULT NULL REFERENCES admins(id) ON DELETE SET NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    sent_at TIMESTAMP DEFAULT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_push_events_status_next ON push_notification_events(status, next_attempt_at, scheduled_for);
+CREATE INDEX IF NOT EXISTS idx_push_events_created ON push_notification_events(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS push_delivery_attempts (
+    id SERIAL PRIMARY KEY,
+    event_id INTEGER NOT NULL REFERENCES push_notification_events(id) ON DELETE CASCADE,
+    subscription_id INTEGER DEFAULT NULL,
+    device_name VARCHAR(255) DEFAULT 'Unknown Device',
+    attempt_no INTEGER NOT NULL DEFAULT 1,
+    status VARCHAR(32) NOT NULL,
+    http_status INTEGER DEFAULT NULL,
+    error_summary VARCHAR(255) DEFAULT NULL,
+    attempted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_push_attempts_event ON push_delivery_attempts(event_id, attempted_at DESC);
 
 CREATE TABLE IF NOT EXISTS pending_storage_deletions (
     id SERIAL PRIMARY KEY,

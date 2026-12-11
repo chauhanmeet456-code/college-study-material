@@ -147,6 +147,21 @@ def emit_notification(user_id, payload):
     )
 
 
+def emit_notification_sync(user_id, *, action, unread_count, notification_id=None):
+    """Synchronize bell unread count and read/delete state across all user tabs/devices."""
+    if socketio.server is None or not user_id:
+        return
+    socketio.emit(
+        'notification:updated',
+        {
+            'action': str(action),
+            'unread_count': max(0, int(unread_count or 0)),
+            'notification_id': int(notification_id) if notification_id else None,
+        },
+        to='user-notifications:{}'.format(int(user_id)),
+    )
+
+
 def init_socketio(app):
     def _is_origin_allowed(origin, environ=None):
         if not origin:

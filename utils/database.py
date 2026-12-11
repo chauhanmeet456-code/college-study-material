@@ -1328,7 +1328,35 @@ def ensure_schema_extensions():
                     changed = True
                 except Exception:
                     pass
+            if _has_table(conn, "users") and not _has_column(conn, "users", "preferred_language"):
+                try:
+                    conn.execute(
+                        "ALTER TABLE users ADD COLUMN preferred_language VARCHAR(8) DEFAULT 'en'"
+                    )
+                    changed = True
+                except Exception as exc:
+                    if "duplicate column" not in str(exc).lower():
+                        errors.append(type(exc).__name__)
+
             if _has_table(conn, "user_notifications"):
+                inbox_columns = (
+                    ("category", "VARCHAR(40) DEFAULT 'system'"),
+                    ("image_url", "VARCHAR(300) DEFAULT NULL"),
+                    ("read_at", "TIMESTAMP DEFAULT NULL"),
+                    ("is_deleted", "INTEGER DEFAULT 0"),
+                    ("deleted_at", "TIMESTAMP DEFAULT NULL"),
+                )
+                for column, definition in inbox_columns:
+                    if not _has_column(conn, "user_notifications", column):
+                        try:
+                            conn.execute(
+                                "ALTER TABLE user_notifications ADD COLUMN "
+                                + column + " " + definition
+                            )
+                            changed = True
+                        except Exception as exc:
+                            if "duplicate column" not in str(exc).lower():
+                                errors.append(type(exc).__name__)
                 try:
                     conn.execute(
                         "CREATE INDEX IF NOT EXISTS idx_user_notifications_user_read_created "

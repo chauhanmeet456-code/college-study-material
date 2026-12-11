@@ -1,22 +1,93 @@
 {% extends "base.html" %}
-{% block title %}Notifications - StudyHub{% endblock %}
+{% block title %}Notification Inbox - StudyHub{% endblock %}
 {% block favicon %}
 <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicons/favicon-user.svg') }}">
 {% endblock %}
 {% block content %}
-<div class="container py-4 fade-in">
-    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 pb-2 border-bottom gap-2">
+<div class="container py-4 fade-in" style="max-width: 1020px;">
+    <div class="d-flex flex-wrap justify-content-between align-items-start align-items-md-center mb-4 pb-3 border-bottom gap-3">
         <div>
             <div class="d-inline-flex align-items-center gap-2 mb-2">
-                <span class="badge-category"><i class="fas fa-bell me-1" aria-hidden="true"></i>COMMUNICATIONS</span>
-                <span class="text-muted small font-mono">{{ unread_count }} Unread</span>
+                <span class="badge-category"><i class="fas fa-inbox me-1" aria-hidden="true"></i>NOTIFICATION INBOX</span>
+                <span class="badge rounded-pill bg-primary bg-opacity-10 text-primary-custom border border-primary-subtle font-mono" id="inboxUnreadPill">{{ unread_count }} Unread</span>
+                <span class="text-muted small font-mono">{{ inbox.all_count }} Total</span>
             </div>
-            <h1 class="font-serif fw-normal mb-1" style="font-size: 2.25rem;">Notification Feed</h1>
-            <p class="text-secondary mb-0">System updates, curriculum announcements, and account security notices.</p>
+            <h1 class="font-serif fw-normal mb-1" style="font-size: 2.15rem;">Your Notifications</h1>
+            <p class="text-secondary small mb-0">Subject releases, study materials, and StudyHub announcements synced across devices.</p>
         </div>
-        <button class="btn btn-outline-primary btn-sm" type="button" id="markAllNotificationsRead">
-            <i class="fas fa-check-double me-1" aria-hidden="true"></i>Mark All as Read
-        </button>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <div class="input-group input-group-sm" style="width: auto;">
+                <label class="input-group-text" for="userPushLanguageSelect" title="Notification Language"><i class="fas fa-language"></i></label>
+                <select class="form-select form-select-sm" id="userPushLanguageSelect" data-language-url="{{ url_for('user.update_user_language') }}" aria-label="Preferred notification language">
+                    <option value="en" {% if user_language == 'en' %}selected{% endif %}>English</option>
+                    <option value="gu" {% if user_language == 'gu' %}selected{% endif %}>ગુજરાતી (Gujarati)</option>
+                </select>
+            </div>
+            <button class="btn btn-outline-primary btn-sm" type="button" id="markAllNotificationsRead" data-confirm-mark-all="true" {% if unread_count == 0 %}disabled{% endif %}>
+                <i class="fas fa-check-double me-1" aria-hidden="true"></i>Mark All as Read
+            </button>
+        </div>
+    </div>
+
+    <!-- Filter Tabs & Search Controls -->
+    <div class="card mb-4">
+        <div class="card-body p-3">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                <ul class="nav nav-pills nav-fill gap-1" role="tablist" aria-label="Filter notifications by read status">
+                    <li class="nav-item">
+                        <a class="nav-link py-1 px-3 small {% if status_filter == 'all' %}active{% endif %}"
+                           href="{{ url_for('user.notifications_page', status='all', category=category_filter, q=search_query, date_from=date_from, date_to=date_to) }}">
+                            All <span class="badge bg-secondary bg-opacity-25 text-reset ms-1">{{ inbox.all_count }}</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link py-1 px-3 small {% if status_filter == 'unread' %}active{% endif %}"
+                           href="{{ url_for('user.notifications_page', status='unread', category=category_filter, q=search_query, date_from=date_from, date_to=date_to) }}">
+                            Unread <span class="badge bg-secondary bg-opacity-25 text-reset ms-1">{{ inbox.unread_count }}</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link py-1 px-3 small {% if status_filter == 'read' %}active{% endif %}"
+                           href="{{ url_for('user.notifications_page', status='read', category=category_filter, q=search_query, date_from=date_from, date_to=date_to) }}">
+                            Read <span class="badge bg-secondary bg-opacity-25 text-reset ms-1">{{ inbox.read_count }}</span>
+                        </a>
+                    </li>
+                </ul>
+                {% if status_filter != 'all' or (category_filter and category_filter != 'all') or search_query or date_from or date_to %}
+                <a href="{{ url_for('user.notifications_page') }}" class="btn btn-sm btn-link text-decoration-none">
+                    <i class="fas fa-times me-1"></i>Clear filters
+                </a>
+                {% endif %}
+            </div>
+
+            <form method="get" action="{{ url_for('user.notifications_page') }}" class="row g-2 align-items-end">
+                <input type="hidden" name="status" value="{{ status_filter }}">
+                <div class="col-12 col-md-4">
+                    <label class="form-label small text-secondary mb-1" for="inboxSearchInput">Search</label>
+                    <input type="search" class="form-control form-control-sm" id="inboxSearchInput" name="q" value="{{ search_query }}" placeholder="Search title or message...">
+                </div>
+                <div class="col-6 col-md-3">
+                    <label class="form-label small text-secondary mb-1" for="inboxCategorySelect">Category</label>
+                    <select class="form-select form-select-sm" id="inboxCategorySelect" name="category">
+                        <option value="all" {% if not category_filter or category_filter == 'all' %}selected{% endif %}>All Categories</option>
+                        {% for cat in ['subject', 'notes', 'book', 'assignment', 'practical', 'material', 'announcement', 'scheduled'] %}
+                        <option value="{{ cat }}" {% if category_filter == cat %}selected{% endif %}>{{ get_category_label(cat, user_language) }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label small text-secondary mb-1" for="inboxDateFrom">From</label>
+                    <input type="date" class="form-control form-control-sm" id="inboxDateFrom" name="date_from" value="{{ date_from }}">
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label small text-secondary mb-1" for="inboxDateTo">To</label>
+                    <input type="date" class="form-control form-control-sm" id="inboxDateTo" name="date_to" value="{{ date_to }}">
+                </div>
+                <div class="col-6 col-md-1 d-grid">
+                    <button type="submit" class="btn btn-primary btn-sm">Apply</button>
+                </div>
+            </form>
+        </div>
     </div>
 
     <p class="text-danger small font-mono mb-3" id="notificationStatus" role="status" aria-live="polite"></p>
@@ -27,42 +98,70 @@
             <article class="list-group-item notification-entry p-3 {% if not notification.is_read %}unread bg-primary bg-opacity-10{% endif %}"
                      data-notification-id="{{ notification.id }}"
                      style="transition: background-color 0.2s ease;">
-                <div class="d-flex justify-content-between align-items-start gap-3">
-                    <div class="d-flex gap-3 align-items-start">
-                        <div class="mt-1">
-                            {% if not notification.is_read %}
-                                <span class="d-inline-block rounded-circle bg-primary" style="width: 8px; height: 8px;"></span>
+                <div class="d-flex flex-column flex-sm-row justify-content-between align-items-start gap-3">
+                    <div class="d-flex gap-3 align-items-start min-w-0 flex-grow-1">
+                        <a href="{{ url_for('user.notification_detail', notification_id=notification.id) }}" class="flex-shrink-0 text-decoration-none">
+                            {% if notification.image_url %}
+                            <img src="{{ notification.image_url }}" alt="" class="rounded border object-fit-cover" style="width: 56px; height: 56px;">
                             {% else %}
-                                <span class="d-inline-block rounded-circle bg-secondary opacity-25" style="width: 8px; height: 8px;"></span>
+                            <div class="rounded border d-flex align-items-center justify-content-center bg-primary bg-opacity-10 text-primary-custom" style="width: 56px; height: 56px;">
+                                <i class="fas fa-bell"></i>
+                            </div>
                             {% endif %}
-                        </div>
-                        <div>
-                            <h2 class="h6 fw-semibold mb-1 text-body">{{ notification.title }}</h2>
-                            <p class="text-secondary small mb-2" style="line-height: 1.5;">{{ notification.message }}</p>
-                            <div class="d-flex align-items-center gap-3 font-mono text-muted" style="font-size: 0.775rem;">
-                                <time datetime="{{ notification.created_at }}">
-                                    <i class="far fa-clock me-1"></i>{{ notification.created_at|format_datetime }}
-                                </time>
-                                {% if notification.link %}
-                                <a class="text-primary-custom text-decoration-none fw-semibold" href="{{ notification.link }}">
-                                    View Notice &rarr;
-                                </a>
+                        </a>
+                        <div class="min-w-0">
+                            <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                                {% if not notification.is_read %}
+                                    <span class="d-inline-block rounded-circle bg-primary flex-shrink-0" data-unread-dot style="width: 8px; height: 8px;" title="Unread"></span>
                                 {% endif %}
+                                <span class="badge bg-secondary bg-opacity-10 text-secondary border font-mono" style="font-size: 0.68rem;">
+                                    {{ get_category_label(notification.category, user_language) }}
+                                </span>
+                                <time class="small font-mono text-muted" datetime="{{ notification.created_at }}" style="font-size: 0.74rem;">
+                                    <i class="far fa-clock me-1" aria-hidden="true"></i>{{ notification.created_at|format_datetime }}
+                                </time>
+                            </div>
+                            <h2 class="h6 fw-semibold mb-1 text-body">
+                                <a href="{{ url_for('user.notification_detail', notification_id=notification.id) }}" class="text-reset text-decoration-none stretched-link-title">
+                                    {{ notification.title }}
+                                </a>
+                            </h2>
+                            <p class="text-secondary small mb-2" style="line-height: 1.5;">{{ notification.message }}</p>
+                            <div class="d-flex flex-wrap align-items-center gap-3 font-mono" style="font-size: 0.76rem;">
+                                <a class="text-primary-custom text-decoration-none fw-semibold" href="{{ url_for('user.notification_detail', notification_id=notification.id) }}">
+                                    Open Details &rarr;
+                                </a>
                             </div>
                         </div>
                     </div>
-                    <div class="text-end flex-shrink-0">
-                        <span class="badge {% if notification.is_read %}bg-secondary bg-opacity-10 text-secondary border border-secondary-subtle{% else %}bg-primary bg-opacity-10 text-primary-custom border border-primary-subtle{% endif %} font-mono" style="font-size: 0.75rem;">
+                    <div class="d-flex d-sm-block align-items-center gap-2 text-sm-end flex-shrink-0">
+                        <span class="badge {% if notification.is_read %}bg-secondary bg-opacity-10 text-secondary border border-secondary-subtle{% else %}bg-primary bg-opacity-10 text-primary-custom border border-primary-subtle{% endif %} font-mono" data-status-badge style="font-size: 0.74rem;">
                             {{ 'Read' if notification.is_read else 'Unread' }}
                         </span>
-                        {% if not notification.is_read %}
-                        <button class="btn btn-sm btn-link text-secondary text-decoration-none d-block mt-1 p-0 font-mono" 
-                                type="button" 
-                                data-mark-notification="{{ notification.id }}"
-                                style="font-size: 0.75rem;">
-                            Mark read
-                        </button>
-                        {% endif %}
+                        <div class="d-flex flex-sm-column align-items-end gap-1 mt-sm-1">
+                            {% if not notification.is_read %}
+                            <button class="btn btn-sm btn-link text-secondary text-decoration-none p-0 font-mono"
+                                    type="button"
+                                    data-mark-notification="{{ notification.id }}"
+                                    style="font-size: 0.74rem;">
+                                Mark read
+                            </button>
+                            {% else %}
+                            <button class="btn btn-sm btn-link text-secondary text-decoration-none p-0 font-mono"
+                                    type="button"
+                                    data-mark-unread="{{ notification.id }}"
+                                    style="font-size: 0.74rem;">
+                                Mark unread
+                            </button>
+                            {% endif %}
+                            <button class="btn btn-sm btn-link text-danger text-decoration-none p-0 font-mono"
+                                    type="button"
+                                    data-delete-notification="{{ notification.id }}"
+                                    aria-label="Delete notification"
+                                    style="font-size: 0.74rem;">
+                                Delete
+                            </button>
+                        </div>
                     </div>
                 </div>
             </article>
@@ -71,11 +170,27 @@
                 <div class="mx-auto mb-3 d-flex align-items-center justify-content-center" style="width:64px;height:64px;border-radius:50%;background-color:rgba(30,58,138,0.06);color:var(--text-secondary);font-size:1.5rem;border:1px solid var(--border-color);">
                     <i class="far fa-bell" aria-hidden="true"></i>
                 </div>
-                <h2 class="h6 fw-medium mb-1">Inbox clear</h2>
-                <p class="text-secondary small mb-0">You have no unread notifications or announcements at this time.</p>
+                <h2 class="h6 fw-medium mb-1">No matching notifications</h2>
+                <p class="text-secondary small mb-0">Try changing your filters or check back later when new study materials are published.</p>
             </div>
             {% endfor %}
         </div>
+
+        {% if inbox.pages > 1 %}
+        <div class="card-footer bg-transparent d-flex justify-content-between align-items-center py-2 px-3">
+            <span class="small text-muted font-mono">Page {{ inbox.page }} of {{ inbox.pages }} ({{ inbox.total }} results)</span>
+            <nav aria-label="Notification pagination">
+                <ul class="pagination pagination-sm mb-0">
+                    <li class="page-item {% if inbox.page <= 1 %}disabled{% endif %}">
+                        <a class="page-link" href="{{ url_for('user.notifications_page', page=inbox.page - 1, status=status_filter, category=category_filter, q=search_query, date_from=date_from, date_to=date_to) }}">Prev</a>
+                    </li>
+                    <li class="page-item {% if inbox.page >= inbox.pages %}disabled{% endif %}">
+                        <a class="page-link" href="{{ url_for('user.notifications_page', page=inbox.page + 1, status=status_filter, category=category_filter, q=search_query, date_from=date_from, date_to=date_to) }}">Next</a>
+                    </li>
+                </ul>
+            </nav>
+        </div>
+        {% endif %}
     </div>
 
     <div class="mt-4">

@@ -1076,3 +1076,94 @@ def test_separated_oauth_end_to_end_gmail_google_and_password_otp(
     assert r_verify.status_code == 302
     with client.session_transaction() as sess:
         assert sess.get('user_id') is not None
+
+
+def test_refresh_error_logs_sanitized_reason_without_secrets(gmail_app, caplog):
+    """RefreshError (e.g. invalid_grant) must log sanitized reason without secrets."""
+    GmailEmailService.clear_cached_credentials()
+    exc = RefreshError(
+        'invalid_grant: Token has been expired or revoked.',
+        {
+            'error': 'invalid_grant',
+            'error_description': 'Token has been expired or revoked. refresh_token=1//secret999',
+        },
+    )
+
+    caplog.set_level('WARNING', logger='studyhub.gmail')
+    with patch('google.oauth2.credentials.Credentials.refresh', side_effect=exc):
+        result = GmailEmailService.send_email(
+            to_email='student@example.test',
+            subject='Your StudyHub Login Verification Code',
+            body='<p>OTP 482910</p>',
+        )
+
+    assert result.is_failure is True
+    assert result.phase == 'auth'
+    assert result.status_code == 401
+    assert result.exception_type == 'RefreshError'
+    assert result.error_reason == 'invalid_grant'
+    assert result.retryable is False
+
+    log_text = caplog.text
+    assert 'reason=invalid_grant' in log_text
+    assert 'Token has been expired or revoked.' in log_text
+    assert '1//secret999' not in log_text
+    assert 'offline-refresh-token-789' not in log_text
+    assert 'oauth-client-secret-456' not in log_text
+    assert '482910' not in log_text
+    assert 'student@example.test' not in log_text
+
+
+def test_login_and_api_send_otp_log_refresh_error_diagnostics(gmail_app, caplog):
+    """Both /login and /api/send-otp log safe diagnostics on RefreshError without leaking OTPs/secrets."""
+    GmailEmailService.clear_cached_credentials()
+    exc = RefreshError(
+        'invalid_grant: Token has been expired or revoked.',
+        {'error': 'invalid_grant', 'error_description': 'Token has been expired or revoked.'},
+    )
+
+    client = gmail_app.test_client()
+    client.get('/login')
+    with client.session_transaction() as sess:
+        csrf = sess['_csrf_token']
+
+    caplog.set_level('INFO', logger='studyhub.auth')
+    with patch('google.oauth2.credentials.Credentials.refresh', side_effect=exc):
+        r_login = client.post('/login', data={
+            'csrf_token': csrf,
+            'email': 'student@example.test',
+            'password': 'SecretPass123!',
+        })
+
+    assert r_login.status_code == 200
+    assert b"We couldn&#39;t send the verification code. Please try again later." in r_login.data
+    assert 'otp_delivery_failed' in caplog.text
+    assert 'phase=auth' in caplog.text
+    assert 'status=401' in caplog.text
+    assert 'exception=RefreshError' in caplog.text
+    assert 'reason=invalid_grant' in caplog.text
+
+    with client.session_transaction() as sess:
+        assert 'pending_login_email' not in sess
+        assert 'otp_login_student@example.test' not in sess
+        sess['pending_login_email'] = 'student@example.test'
+
+    caplog.clear()
+    with patch('google.oauth2.credentials.Credentials.refresh', side_effect=exc):
+        r_api = client.post(
+            '/api/send-otp',
+            headers={'X-CSRF-Token': csrf},
+            json={'email': 'student@example.test', 'purpose': 'login'},
+        )
+
+    assert r_api.status_code == 503
+    payload = r_api.get_json()
+    assert payload['success'] is False
+    assert payload['message'] == "We couldn't send the verification code. Please try again later."
+    assert 'api_send_otp_delivery' in caplog.text
+    assert 'phase=auth' in caplog.text
+    assert 'status=401' in caplog.text
+    assert 'exception=RefreshError' in caplog.text
+    assert 'reason=invalid_grant' in caplog.text
+    assert 'offline-refresh-token-789' not in caplog.text
+    assert 'oauth-client-secret-456' not in caplog.text

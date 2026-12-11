@@ -399,6 +399,11 @@ class Config:
     VAPID_CLAIM_EMAIL = os.getenv('VAPID_CLAIM_EMAIL', '').strip()
     PUSH_TTL_SECONDS = _positive_int(os.getenv('PUSH_TTL_SECONDS', '86400'), 86400)
     PUSH_RATE_LIMIT_PER_HOUR = _positive_int(os.getenv('PUSH_RATE_LIMIT_PER_HOUR', '30'), 30)
+    PUSH_EVENT_MAX_ATTEMPTS = _positive_int(os.getenv('PUSH_EVENT_MAX_ATTEMPTS', '4'), 4)
+    PUSH_EVENT_LEASE_SECONDS = _positive_int(os.getenv('PUSH_EVENT_LEASE_SECONDS', '300'), 300)
+    DEFAULT_NOTIFICATION_TIMEZONE = os.getenv(
+        'DEFAULT_NOTIFICATION_TIMEZONE', 'Asia/Kolkata'
+    ).strip() or 'Asia/Kolkata'
     ADMIN_LOGIN_PUSH_COOLDOWN_SECONDS = _positive_int(
         os.getenv('ADMIN_LOGIN_PUSH_COOLDOWN_SECONDS', '60'), 60
     )

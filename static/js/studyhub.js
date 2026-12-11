@@ -416,38 +416,46 @@
             countBadge.hidden = value === 0;
             var bell = document.getElementById('notificationBell');
             if (bell) bell.setAttribute('aria-label', value ? value + ' unread notifications' : 'Notifications');
+            var inboxPill = document.getElementById('inboxUnreadPill');
+            if (inboxPill) inboxPill.textContent = value + ' Unread';
+        }
+
+        function detailUrlFor(id) {
+            var tpl = notificationWidget.dataset.detailUrlTpl || '/notifications/0';
+            return tpl.replace(/\/0$/, '/' + encodeURIComponent(String(id)));
         }
 
         function notificationNode(item) {
             var container = document.createElement('div');
             container.className = 'notification-entry px-3 py-2 border-bottom' + (item.is_read ? '' : ' unread');
             container.dataset.notificationId = String(item.id);
-            var heading = document.createElement('strong');
-            heading.className = 'd-block small';
+            var heading = document.createElement('a');
+            heading.className = 'd-block small fw-semibold text-reset text-decoration-none';
+            heading.href = detailUrlFor(item.id);
             heading.textContent = item.title || 'Notification';
             var message = document.createElement('span');
-            message.className = 'd-block small';
+            message.className = 'd-block small text-secondary';
             message.textContent = item.message || '';
             var time = document.createElement('time');
             time.className = 'd-block small text-muted';
             time.textContent = item.created_at || '';
             container.append(heading, message, time);
-            var href = safeLink(item.link);
-            if (href) {
-                var link = document.createElement('a');
-                link.className = 'small';
-                link.href = href;
-                link.textContent = 'Open';
-                container.appendChild(link);
-            }
+            var actionsRow = document.createElement('div');
+            actionsRow.className = 'd-flex align-items-center gap-3 mt-1';
+            var detailLink = document.createElement('a');
+            detailLink.className = 'small text-decoration-none';
+            detailLink.href = detailUrlFor(item.id);
+            detailLink.textContent = 'View details';
+            actionsRow.appendChild(detailLink);
             if (!item.is_read) {
                 var markButton = document.createElement('button');
                 markButton.type = 'button';
-                markButton.className = 'btn btn-sm btn-link p-0 mt-1';
+                markButton.className = 'btn btn-sm btn-link p-0';
                 markButton.dataset.markNotification = String(item.id);
                 markButton.textContent = 'Mark read';
-                container.appendChild(markButton);
+                actionsRow.appendChild(markButton);
             }
+            container.appendChild(actionsRow);
             return container;
         }
 
@@ -544,9 +552,9 @@
             }
         }
 
-        function markRead(id) {
-            var readUrl = notificationWidget.dataset.markReadUrl.replace(/0\/read$/, encodeURIComponent(id) + '/read');
-            return fetch(readUrl, {
+        function postNotificationAction(tpl, id, fallbackSuffix) {
+            var url = (tpl || fallbackSuffix).replace(/0\/(read|unread|delete)$/, encodeURIComponent(id) + '/$1');
+            return fetch(url, {
                 method: 'POST',
                 credentials: 'same-origin',
                 headers: {
@@ -561,38 +569,109 @@
             });
         }
 
+        function markRead(id) {
+            return postNotificationAction(notificationWidget.dataset.markReadUrl, id, '/api/notifications/0/read');
+        }
+
+        function markUnread(id) {
+            return postNotificationAction(notificationWidget.dataset.markUnreadUrl, id, '/api/notifications/0/unread');
+        }
+
+        function deleteNotificationItem(id) {
+            return postNotificationAction(notificationWidget.dataset.deleteUrl, id, '/api/notifications/0/delete');
+        }
+
+        function setCardReadVisual(entry, isRead) {
+            if (!entry) return;
+            var id = entry.dataset.notificationId;
+            entry.classList.toggle('unread', !isRead);
+            entry.classList.toggle('bg-primary', !isRead);
+            entry.classList.toggle('bg-opacity-10', !isRead);
+            var dot = entry.querySelector('[data-unread-dot]');
+            if (isRead && dot) dot.remove();
+            var badge = entry.querySelector('[data-status-badge]') || entry.querySelector('.badge');
+            if (badge) {
+                badge.className = isRead
+                    ? 'badge bg-secondary bg-opacity-10 text-secondary border border-secondary-subtle font-mono'
+                    : 'badge bg-primary bg-opacity-10 text-primary-custom border border-primary-subtle font-mono';
+                badge.textContent = isRead ? 'Read' : 'Unread';
+            }
+            var readBtn = entry.querySelector('[data-mark-notification]');
+            var unreadBtn = entry.querySelector('[data-mark-unread]');
+            if (isRead && readBtn) {
+                readBtn.removeAttribute('data-mark-notification');
+                readBtn.setAttribute('data-mark-unread', id);
+                readBtn.textContent = 'Mark unread';
+            } else if (!isRead && unreadBtn) {
+                unreadBtn.removeAttribute('data-mark-unread');
+                unreadBtn.setAttribute('data-mark-notification', id);
+                unreadBtn.textContent = 'Mark read';
+            }
+        }
+
         notificationWidget.addEventListener('click', function (event) {
             var button = event.target.closest('[data-mark-notification]');
             if (!button) return;
-            markRead(button.dataset.markNotification).then(refreshNotifications).catch(function () {
+            markRead(button.dataset.markNotification).then(function (data) {
+                if (typeof data.unread_count === 'number') updateCount(data.unread_count);
+                refreshNotifications();
+            }).catch(function () {
                 var status = document.getElementById('notificationStatus');
                 if (status) status.textContent = 'The notification could not be marked as read.';
             });
         });
         notificationWidget.addEventListener('shown.bs.dropdown', refreshNotifications);
-        document.querySelectorAll('[data-mark-notification]').forEach(function (button) {
-            button.addEventListener('click', function () {
-                markRead(button.dataset.markNotification).then(function () {
-                    var entry = button.closest('.notification-entry');
-                    if (entry) {
-                        entry.classList.remove('unread');
-                        button.remove();
-                        var badge = entry.querySelector('.badge');
-                        if (badge) {
-                            badge.className = 'badge bg-secondary';
-                            badge.textContent = 'Read';
-                        }
-                    }
-                    refreshNotifications();
-                }).catch(function () {
-                    var status = document.getElementById('notificationStatus');
-                    if (status) status.textContent = 'The notifications could not be marked as read.';
-                });
+
+        var inboxHistory = document.getElementById('notificationHistory');
+        if (inboxHistory) {
+            inboxHistory.addEventListener('click', function (event) {
+                var readBtn = event.target.closest('[data-mark-notification]');
+                if (readBtn) {
+                    var rid = readBtn.dataset.markNotification;
+                    markRead(rid).then(function (data) {
+                        setCardReadVisual(readBtn.closest('.notification-entry'), true);
+                        if (typeof data.unread_count === 'number') updateCount(data.unread_count);
+                        refreshNotifications();
+                    }).catch(function () {
+                        var status = document.getElementById('notificationStatus');
+                        if (status) status.textContent = 'The notification could not be marked as read.';
+                    });
+                    return;
+                }
+                var unreadBtn = event.target.closest('[data-mark-unread]');
+                if (unreadBtn) {
+                    var uid = unreadBtn.dataset.markUnread;
+                    markUnread(uid).then(function (data) {
+                        setCardReadVisual(unreadBtn.closest('.notification-entry'), false);
+                        if (typeof data.unread_count === 'number') updateCount(data.unread_count);
+                        refreshNotifications();
+                    }).catch(function () {
+                        var status = document.getElementById('notificationStatus');
+                        if (status) status.textContent = 'Could not mark notification as unread.';
+                    });
+                    return;
+                }
+                var delBtn = event.target.closest('[data-delete-notification]');
+                if (delBtn) {
+                    var did = delBtn.dataset.deleteNotification;
+                    deleteNotificationItem(did).then(function (data) {
+                        var entry = delBtn.closest('.notification-entry');
+                        if (entry) entry.remove();
+                        if (typeof data.unread_count === 'number') updateCount(data.unread_count);
+                        refreshNotifications();
+                    }).catch(function () {
+                        var status = document.getElementById('notificationStatus');
+                        if (status) status.textContent = 'Could not delete notification.';
+                    });
+                }
             });
-        });
+        }
 
         document.querySelectorAll('#markAllNotificationsRead').forEach(function (button) {
             button.addEventListener('click', function () {
+                if (button.dataset.confirmMarkAll === 'true' && typeof window.confirm === 'function') {
+                    if (!window.confirm('Mark all unread notifications in your inbox as read?')) return;
+                }
                 fetch(notificationWidget.dataset.markAllUrl, {
                     method: 'POST',
                     credentials: 'same-origin',
@@ -607,14 +686,9 @@
                     return response.json();
                 }).then(function () {
                     document.querySelectorAll('#notificationHistory .notification-entry').forEach(function (entry) {
-                        entry.classList.remove('unread');
-                        var badge = entry.querySelector('.badge');
-                        if (badge) {
-                            badge.className = 'badge bg-secondary';
-                            badge.textContent = 'Read';
-                        }
-                        entry.querySelectorAll('[data-mark-notification]').forEach(function (item) { item.remove(); });
+                        setCardReadVisual(entry, true);
                     });
+                    updateCount(0);
                     refreshNotifications();
                 }).catch(function () {
                     var status = document.getElementById('notificationStatus');
@@ -622,6 +696,54 @@
                 });
             });
         });
+
+        var detailUnreadBtn = document.getElementById('detailMarkUnreadBtn');
+        if (detailUnreadBtn) {
+            detailUnreadBtn.addEventListener('click', function () {
+                markUnread(detailUnreadBtn.dataset.detailUnread).then(function (data) {
+                    var badge = document.getElementById('detailReadBadge');
+                    if (badge) {
+                        badge.className = 'badge bg-primary bg-opacity-10 text-primary-custom border border-primary-subtle font-mono';
+                        badge.textContent = 'Unread';
+                    }
+                    var st = document.getElementById('detailActionStatus');
+                    if (st) st.textContent = 'Notification marked as unread.';
+                    if (typeof data.unread_count === 'number') updateCount(data.unread_count);
+                    refreshNotifications();
+                }).catch(function () {});
+            });
+        }
+
+        var detailDeleteBtn = document.getElementById('detailDeleteBtn');
+        if (detailDeleteBtn) {
+            detailDeleteBtn.addEventListener('click', function () {
+                deleteNotificationItem(detailDeleteBtn.dataset.detailDelete).then(function () {
+                    window.location.href = detailDeleteBtn.dataset.redirectUrl || '/notifications';
+                }).catch(function () {});
+            });
+        }
+
+        var userLangSelect = document.getElementById('userPushLanguageSelect');
+        if (userLangSelect && userLangSelect.dataset.languageUrl) {
+            userLangSelect.addEventListener('change', function () {
+                fetch(userLangSelect.dataset.languageUrl, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-Token': csrfToken(),
+                        'Accept': 'application/json'
+                    },
+                    body: JSON.stringify({ language: userLangSelect.value })
+                }).then(function (r) { return r.json(); }).then(function (d) {
+                    var st = document.getElementById('notificationStatus');
+                    if (st && d && d.success) {
+                        st.className = 'text-success small font-mono mb-3';
+                        st.textContent = 'Notification language saved.';
+                    }
+                }).catch(function () {});
+            });
+        }
 
         refreshNotifications();
         if (!socket && typeof window.io === 'function') {
@@ -640,6 +762,22 @@
                 socket.on('connect_error', startPolling);
                 socket.on('reconnect_failed', startPolling);
                 socket.on('notification:new', refreshNotifications);
+                socket.on('notification:updated', function (ev) {
+                    if (ev && typeof ev.unread_count === 'number') {
+                        updateCount(ev.unread_count);
+                    }
+                    if (ev && ev.notification_id && inboxHistory) {
+                        var entry = inboxHistory.querySelector('[data-notification-id="' + ev.notification_id + '"]');
+                        if (ev.action === 'read') setCardReadVisual(entry, true);
+                        else if (ev.action === 'unread') setCardReadVisual(entry, false);
+                        else if (ev.action === 'deleted' && entry) entry.remove();
+                    } else if (ev && ev.action === 'read_all' && inboxHistory) {
+                        inboxHistory.querySelectorAll('.notification-entry').forEach(function (entry) {
+                            setCardReadVisual(entry, true);
+                        });
+                    }
+                    refreshNotifications();
+                });
                 window.setTimeout(function () {
                     if (!socket.connected) startPolling();
                 }, 5000);

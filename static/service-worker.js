@@ -8,7 +8,9 @@ const PRECACHE_URLS = [
   '/static/js/pwa.js',
   '/static/js/push-notifications.js',
   '/static/favicons/favicon.svg',
-  '/static/images/og-studyhub.png'
+  '/static/images/og-studyhub.png',
+  '/static/images/push/studyhub-icon-192.png',
+  '/static/images/push/studyhub-badge-96.png'
 ];
 
 function isCacheableStatic(url) {
@@ -114,6 +116,9 @@ self.addEventListener('fetch', event => {
   }
 });
 
+const DEFAULT_NOTIFICATION_ICON = '/static/images/push/studyhub-icon-192.png';
+const DEFAULT_NOTIFICATION_BADGE = '/static/images/push/studyhub-badge-96.png';
+
 function sanitizeNotificationTargetUrl(rawUrl) {
   try {
     const base = self.location.origin;
@@ -129,6 +134,63 @@ function sanitizeNotificationTargetUrl(rawUrl) {
   } catch (_err) {
     return self.location.origin + '/';
   }
+}
+
+function sanitizeNotificationAssetUrl(rawUrl, fallbackPath) {
+  try {
+    const base = self.location.origin;
+    const candidate = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+    if (!candidate || candidate.startsWith('//')) {
+      return fallbackPath ? new URL(fallbackPath, base).href : null;
+    }
+    const parsed = new URL(candidate, base);
+    const lowerPath = parsed.pathname.toLowerCase();
+    if (
+      parsed.origin !== base
+      || !lowerPath.startsWith('/static/')
+      || lowerPath.startsWith('/static/uploads/')
+      || lowerPath.includes('backblazeb2.com')
+    ) {
+      return fallbackPath ? new URL(fallbackPath, base).href : null;
+    }
+    return parsed.href;
+  } catch (_err) {
+    return fallbackPath ? (self.location.origin + fallbackPath) : null;
+  }
+}
+
+async function resolveNotificationAsset(assetUrl, fallbackUrl) {
+  if (!assetUrl) return fallbackUrl || null;
+  if (typeof caches === 'object' && caches && typeof caches.match === 'function') {
+    try {
+      const hit = await caches.match(assetUrl);
+      if (hit && hit.ok) return assetUrl;
+    } catch (_err) {}
+  }
+  if (typeof fetch !== 'function') {
+    return assetUrl;
+  }
+  try {
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller && typeof setTimeout === 'function'
+      ? setTimeout(() => controller.abort(), 1800)
+      : null;
+    const resp = await fetch(assetUrl, {
+      credentials: 'same-origin',
+      signal: controller ? controller.signal : undefined
+    });
+    if (timer && typeof clearTimeout === 'function') clearTimeout(timer);
+    if (resp && resp.ok) {
+      if (typeof caches === 'object' && caches && typeof caches.open === 'function') {
+        try {
+          const cache = await caches.open(STATIC_CACHE);
+          await cache.put(assetUrl, resp.clone());
+        } catch (_err) {}
+      }
+      return assetUrl;
+    }
+  } catch (_err) {}
+  return fallbackUrl || null;
 }
 
 self.addEventListener('push', event => {
@@ -155,20 +217,64 @@ self.addEventListener('push', event => {
     const targetUrl = sanitizeNotificationTargetUrl(
       (payload.data && payload.data.url) || payload.url || '/'
     );
-    const icon = sanitizeNotificationTargetUrl(payload.icon || '/static/images/og-studyhub.png');
-    const badge = sanitizeNotificationTargetUrl(payload.badge || '/static/favicons/favicon.svg');
+    const defaultIconUrl = sanitizeNotificationAssetUrl(DEFAULT_NOTIFICATION_ICON, null);
+    const defaultBadgeUrl = sanitizeNotificationAssetUrl(DEFAULT_NOTIFICATION_BADGE, null);
+    const requestedIcon = sanitizeNotificationAssetUrl(payload.icon, DEFAULT_NOTIFICATION_ICON);
+    const requestedBadge = sanitizeNotificationAssetUrl(payload.badge, DEFAULT_NOTIFICATION_BADGE);
+    const requestedImage = payload.image ? sanitizeNotificationAssetUrl(payload.image, null) : null;
+
+    const [resolvedIcon, resolvedBadge, resolvedImage] = await Promise.all([
+      resolveNotificationAsset(requestedIcon, defaultIconUrl),
+      resolveNotificationAsset(requestedBadge, defaultBadgeUrl),
+      requestedImage ? resolveNotificationAsset(requestedImage, null) : Promise.resolve(null)
+    ]);
 
     const options = {
       body: body,
-      icon: icon,
-      badge: badge,
+      icon: resolvedIcon || defaultIconUrl,
+      badge: resolvedBadge || defaultBadgeUrl,
+      timestamp: (typeof payload.timestamp === 'number' && Number.isFinite(payload.timestamp))
+        ? payload.timestamp
+        : Date.now(),
       data: { url: targetUrl }
     };
+    if (resolvedImage) {
+      options.image = resolvedImage;
+    }
     if (typeof payload.tag === 'string' && payload.tag.trim()) {
       options.tag = payload.tag.trim().slice(0, 80);
+      if (typeof payload.renotify === 'boolean') {
+        options.renotify = payload.renotify;
+      }
+    }
+    if (Array.isArray(payload.actions) && payload.actions.length) {
+      const safeActions = [];
+      for (const act of payload.actions.slice(0, 2)) {
+        if (act && typeof act.action === 'string' && typeof act.title === 'string') {
+          const id = act.action.trim().slice(0, 24);
+          const label = act.title.trim().slice(0, 32);
+          if (id && label) safeActions.push({ action: id, title: label });
+        }
+      }
+      if (safeActions.length) {
+        options.actions = safeActions;
+      }
     }
 
-    await self.registration.showNotification(title, options);
+    try {
+      await self.registration.showNotification(title, options);
+    } catch (_err) {
+      // Graceful fallback for browsers rejecting extended options (image / actions).
+      const basicOptions = {
+        body: options.body,
+        icon: options.icon,
+        badge: options.badge,
+        timestamp: options.timestamp,
+        data: options.data
+      };
+      if (options.tag) basicOptions.tag = options.tag;
+      await self.registration.showNotification(title, basicOptions);
+    }
   })());
 });
 
